@@ -185,6 +185,7 @@ fn commands() -> Vec<SidecarCommand> {
             vocabulary: vec![s("Hublot")],
             diarize: true,
             voiceprints: false,
+            live: false,
         },
         SidecarCommand::TranscribeFile {
             request_id: s("import-c04d"),
@@ -194,12 +195,23 @@ fn commands() -> Vec<SidecarCommand> {
             vocabulary: vec![],
             diarize: true,
             voiceprints: true,
+            live: false,
         },
         // Built from its JSON: the core always sends `vocabulary` and `diarize`, an older one may not.
         serde_json::from_str(
             r#"{"cmd":"transcribe_file","request_id":"import-8b21","file":"/tmp/enregistrements/memo.ogg","audio_dir":"/tmp/steno/import-8b21","language":"en"}"#,
         )
         .unwrap(),
+        SidecarCommand::TranscribeFile {
+            request_id: s("import-5d90"),
+            file: s("/tmp/steno/2026-11-26-daily/them.wav"),
+            audio_dir: s("/tmp/steno/import-5d90"),
+            language: s("fr"),
+            vocabulary: vec![],
+            diarize: false,
+            voiceprints: false,
+            live: true,
+        },
         SidecarCommand::CancelFile { request_id: s("import-7f3a") },
         SidecarCommand::Permissions,
         SidecarCommand::RequestPermission { kind: s("system_audio") },
@@ -421,6 +433,7 @@ fn expected_events() -> Vec<SidecarEvent> {
         error("device_missing", "Micro « usb-casque-42 » introuvable : micro par défaut utilisé.", true),
         error("recording_failed", "Enregistrement de la réunion impossible.", true),
         error("asr_failed", "Transcription impossible.", true),
+        error("asr_skipped", "Transcription incomplète.", true),
         error("model_missing", "Modèle de transcription indisponible.", false),
         error("bad_command", "Commande inconnue : \"danse\".", true),
         error("diarize_failed", "Diarisation impossible.", true),
@@ -431,6 +444,7 @@ fn expected_events() -> Vec<SidecarEvent> {
         error("file_damaged", "Fichier endommagé ou incomplet.", true),
         error("file_protected", "Fichier protégé (DRM).", true),
         error("file_empty", "Aucune piste audio dans ce fichier.", true),
+        error("file_no_model", "Modèle de transcription indisponible pour ce fichier.", true),
         error("file_failed", "Transcription du fichier impossible.", true),
         error("file_cancelled", "Transcription du fichier annulée.", true),
     ]
@@ -498,7 +512,7 @@ fn the_core_reads_every_event_of_the_swift_sidecar() {
     assert_eq!(codes, known);
 }
 
-const ERROR_CODES: [ErrorCode; 21] = [
+const ERROR_CODES: [ErrorCode; 23] = [
     ErrorCode::MicDenied,
     ErrorCode::SystemAudioDenied,
     ErrorCode::TapFailed,
@@ -508,6 +522,7 @@ const ERROR_CODES: [ErrorCode; 21] = [
     ErrorCode::DeviceMissing,
     ErrorCode::RecordingFailed,
     ErrorCode::AsrFailed,
+    ErrorCode::AsrSkipped,
     ErrorCode::ModelMissing,
     ErrorCode::BadCommand,
     ErrorCode::DiarizeFailed,
@@ -518,6 +533,7 @@ const ERROR_CODES: [ErrorCode; 21] = [
     ErrorCode::FileDamaged,
     ErrorCode::FileProtected,
     ErrorCode::FileEmpty,
+    ErrorCode::FileNoModel,
     ErrorCode::FileFailed,
     ErrorCode::FileCancelled,
 ];
@@ -537,6 +553,7 @@ fn error_codes_are_all_listed() {
             | ErrorCode::DeviceMissing
             | ErrorCode::RecordingFailed
             | ErrorCode::AsrFailed
+            | ErrorCode::AsrSkipped
             | ErrorCode::ModelMissing
             | ErrorCode::BadCommand
             | ErrorCode::DiarizeFailed
@@ -547,6 +564,7 @@ fn error_codes_are_all_listed() {
             | ErrorCode::FileDamaged
             | ErrorCode::FileProtected
             | ErrorCode::FileEmpty
+            | ErrorCode::FileNoModel
             | ErrorCode::FileFailed
             | ErrorCode::FileCancelled => {}
         }

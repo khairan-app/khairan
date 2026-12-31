@@ -45,6 +45,7 @@
 {"type":"error","code":"device_missing","message":"Micro « usb-casque-42 » introuvable : micro par défaut utilisé.","recoverable":true}
 {"type":"error","code":"recording_failed","message":"Enregistrement de la réunion impossible.","recoverable":true}
 {"type":"error","code":"asr_failed","message":"Transcription impossible.","recoverable":true}
+{"type":"error","code":"asr_skipped","message":"Transcription incomplète.","recoverable":true}
 {"type":"error","code":"model_missing","message":"Modèle de transcription indisponible.","recoverable":false}
 {"type":"error","code":"bad_command","message":"Commande inconnue : \"danse\".","recoverable":true}
 {"type":"error","code":"diarize_failed","message":"Diarisation impossible.","recoverable":true}
@@ -55,5 +56,6 @@
 {"type":"error","code":"file_damaged","message":"Fichier endommagé ou incomplet.","recoverable":true}
 {"type":"error","code":"file_protected","message":"Fichier protégé (DRM).","recoverable":true}
 {"type":"error","code":"file_empty","message":"Aucune piste audio dans ce fichier.","recoverable":true}
+{"type":"error","code":"file_no_model","message":"Modèle de transcription indisponible pour ce fichier.","recoverable":true}
 {"type":"error","code":"file_failed","message":"Transcription du fichier impossible.","recoverable":true}
 {"type":"error","code":"file_cancelled","message":"Transcription du fichier annulée.","recoverable":true}

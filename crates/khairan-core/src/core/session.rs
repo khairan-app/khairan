@@ -5,6 +5,7 @@ use crate::events::{CoreEvent, LiveState};
 use crate::live::LiveCmd;
 use crate::model::*;
 use anyhow::{Context, Result, bail};
+use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 /// Runtime key holding the last stopped meeting, the only one that may be resumed.
@@ -13,13 +14,16 @@ pub(crate) const RESUMABLE: &str = "resumable_meeting";
 const RESUME_WINDOW: jiff::SignedDuration = jiff::SignedDuration::from_mins(15);
 
 impl Inner {
-    /// Forgets the tokens of meetings deleted or ended more than [`RESUME_WINDOW`] ago: nothing
-    /// can cancel them any more. A job holding one keeps its clone, which is never cancelled.
+    /// Forgets the tokens of meetings deleted or ended more than [`RESUME_WINDOW`] ago, unless a job
+    /// still holds one: the deletion of its meeting stops it, however long it takes.
     /// `keep`, the meeting being asked for, is left to the caller; a meeting still live, or one
     /// that cannot be read, keeps its token.
     fn sweep_post_meeting_work(&self, keep: &str) {
-        let ids: Vec<String> =
-            self.post_meeting.lock().unwrap_or_else(|e| e.into_inner()).keys().filter(|id| *id != keep).cloned().collect();
+        let idle = |token: &Arc<CancellationToken>| Arc::strong_count(token) == 1;
+        let ids: Vec<String> = {
+            let tokens = self.post_meeting.lock().unwrap_or_else(|e| e.into_inner());
+            tokens.iter().filter(|(id, token)| *id != keep && idle(token)).map(|(id, _)| id.clone()).collect()
+        };
         let now = jiff::Timestamp::now();
         let expired: Vec<String> = ids
             .into_iter()
@@ -33,9 +37,7 @@ impl Inner {
             .collect();
         if !expired.is_empty() {
             let mut tokens = self.post_meeting.lock().unwrap_or_else(|e| e.into_inner());
-            for id in &expired {
-                tokens.remove(id);
-            }
+            tokens.retain(|id, token| !(expired.contains(id) && idle(token)));
         }
     }
 
@@ -80,7 +82,7 @@ impl Inner {
     /// The token of what follows the end of a meeting (transcription again, diarization, summary,
     /// correlation): cancelled when the meeting is resumed, after which none of it is kept.
     /// Also drops the tokens of the other meetings that can no longer be resumed.
-    pub(crate) fn post_meeting_work(&self, meeting_id: &str) -> CancellationToken {
+    pub(crate) fn post_meeting_work(&self, meeting_id: &str) -> Arc<CancellationToken> {
         self.sweep_post_meeting_work(meeting_id);
         self.post_meeting.lock().unwrap_or_else(|e| e.into_inner()).entry(meeting_id.to_string()).or_default().clone()
     }
@@ -96,15 +98,14 @@ impl Inner {
         self.db.delete_post_meeting_jobs(meeting_id)
     }
 
-    /// The meeting was deleted: a phone stops writing its text. A computer has it all by then.
+    /// The meeting was deleted: what writes its text stops.
     pub(super) fn drop_text(&self, meeting_id: &str) {
-        if self.recorder.is_none() {
-            return;
-        }
         let token = self.post_meeting.lock().unwrap_or_else(|e| e.into_inner()).remove(meeting_id);
         if let Some(token) = token {
             token.cancel();
-            self.send_live(LiveCmd::DropRest { meeting_id: meeting_id.into() });
+            if self.recorder.is_some() {
+                self.send_live(LiveCmd::DropRest { meeting_id: meeting_id.into() });
+            }
         }
     }
 }
@@ -133,14 +134,12 @@ impl Core {
         rx.await.context("session en direct arrêtée")?
     }
 
-    /// Writes the text of a meeting recorded by this phone again, after it failed or was left unfinished.
+    /// Writes the text of a meeting from its recording now, after it failed, was left unfinished or was put off.
     pub fn retry_transcription(&self, id: &str) -> Result<()> {
         self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
-        if !self.inner.db.text_left(id)? {
+        if !self.inner.db.retry_text(id)? {
             bail!("la transcription de cette réunion n'a pas échoué");
         }
-        let before = self.inner.db.recorded_here(id)?;
-        self.inner.db.enqueue_text(id, before.as_ref().and_then(|r| r.cut_at_s), before.is_some_and(|r| r.no_space))?;
         self.inner.jobs_notify.notify_one();
         self.inner.emit(CoreEvent::MeetingsChanged);
         Ok(())

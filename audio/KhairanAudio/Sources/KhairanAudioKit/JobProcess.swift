@@ -44,8 +44,9 @@ final class JobProcess: @unchecked Sendable {
 
     /// Starts the child, sends it `command` (one protocol line), copies each line it writes to
     /// `forward` and returns once it exited: `true` if one of those lines ended the job
-    /// (`finalTypes`). Throws if the child could not start.
-    func run(command: String, forward: @escaping (Data) -> Void) async throws -> Bool {
+    /// (`finalTypes`). `over` is told just before that one: the core may ask for the next job as soon
+    /// as it reads it, while this child gives its memory back. Throws if the child could not start.
+    func run(command: String, over: @escaping () async -> Void = {}, forward: @escaping (Data) -> Void) async throws -> Bool {
         let stdout = Pipe()
         process.standardOutput = stdout
         let exited = AsyncStream<Void>.makeStream()
@@ -65,7 +66,10 @@ final class JobProcess: @unchecked Sendable {
                 continue
             }
             if !line.isEmpty {
-                answered = answered || Self.endsJob(line)
+                if !answered, Self.endsJob(line) {
+                    answered = true
+                    await over()
+                }
                 line.append(0x0A)
                 forward(line)
             }

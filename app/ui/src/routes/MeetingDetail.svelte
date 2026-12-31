@@ -3,7 +3,7 @@
   import { api, onEvent } from '../lib/api';
   import { router, setQuery, href } from '../lib/router.svelte';
   import { openTranscript, transcriptOpening } from '../lib/openTranscript.svelte';
-  import type { MeetingAudio, MeetingDetail } from '../lib/types';
+  import type { MeetingAudio, MeetingDetail, RecordedHere } from '../lib/types';
   import { duration, fullDate, longDate, time, MEETING_STATUS } from '../lib/format';
   import { dismissToast, scrollBehavior, toast, toastError } from '../lib/ui.svelte';
   import { missingSummaryAgent } from '../lib/summaryAgent';
@@ -56,6 +56,9 @@
 
   // Calendar series of the recurring event the meeting comes from, if any.
   let series = $state<{ id: string; title: string; projectId: number | null } | null>(null);
+  // Its text, when Khairan writes it from the recording, and as long as it is not written.
+  let recorded = $state<RecordedHere | null>(null);
+  const awaited = $derived(recorded && recorded.text !== 'written' && detail?.meeting.status !== 'live' ? recorded : null);
   // Until when the core lets this meeting be resumed.
   let resumableUntil = $state<string | null>(null);
   const resumable = $derived(!!resumableUntil && Date.parse(resumableUntil) > clock.now && !live.s.meeting);
@@ -101,8 +104,11 @@
       detail ? null : optional(() => Promise.all([api.listExtracts({ meetingId: id }), api.listExtractSuggestions(id)]))
         .then((x) => place(() => (hasExtracts = !!(x?.[0]?.length || x?.[1]?.length)))),
       optional(() => api.getMeetingContext(id)).then((c) => place(() => {
-        resumableUntil = c?.resumable_until ?? null;
-        series = c?.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
+        // Not read this time: what was known stays.
+        if (!c) return;
+        resumableUntil = c.resumable_until ?? null;
+        recorded = c.recorded_here ?? null;
+        series = c.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
       })),
     ]);
     try {
@@ -506,7 +512,7 @@
 {#snippet report(d: MeetingDetail)}
   <section id="report" class="sec" aria-labelledby="report-title">
     <h2 id="report-title" class="sec-h">{t('Compte rendu')}</h2>
-    <ReportTab bind:this={reportTab} detail={d} reload={load} bind:outline={reportParts} />
+    <ReportTab bind:this={reportTab} detail={d} {awaited} reload={load} bind:outline={reportParts} />
   </section>
 {/snippet}
 
@@ -671,10 +677,12 @@
     {#if panelOpen}
       <TranscriptPanel
         {detail}
+        {awaited}
         focusId={router.route.query.segment}
         sourceIds={router.route.query.sources}
         at={router.route.query.at}
         focusHeading={transcriptOpening.byPage}
+        covers={docCovered}
         bind:expanded
         onclose={closePanel}
         reload={load}

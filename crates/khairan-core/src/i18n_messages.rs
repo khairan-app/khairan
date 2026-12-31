@@ -1311,6 +1311,14 @@ static TABLE: &[(&str, &str)] = &[
         "The end of the meeting was still being processed at stop: its last sentences may be missing from the transcript.",
     ),
     ("Modèle de transcription indisponible : {}", "Transcription model unavailable: {}"),
+    // `transcribe_file`, for the recording of a meeting: that of an import has the core's own words.
+    ("Transcription du fichier impossible : {}", "Cannot transcribe the file: {}"),
+    ("Une transcription de fichier est déjà en cours.", "A file is already being transcribed."),
+    ("Fichier endommagé ou incomplet : {}", "Damaged or incomplete file: {}"),
+    ("Format de fichier non pris en charge : {}", "Unsupported file format: {}"),
+    ("fichier introuvable ou illisible", "the file is missing or cannot be read"),
+    ("ouverture impossible ({})", "it cannot be opened ({})"),
+    ("écriture de l'audio décodé impossible ({})", "the decoded audio cannot be written ({})"),
     (
         "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). La transcription en direct commencera à la fin du téléchargement, dans quelques minutes.",
         "First use: downloading the transcription model (≈ 490 MB, only once). Live transcription will start when the download ends, in a few minutes.",

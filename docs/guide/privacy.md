@@ -5,7 +5,10 @@
 - **Audio never leaves your computer.** Transcription runs locally. Temporary audio files are
   deleted once the meeting is processed: after the summary, written or failed, or as soon as a
   confidential meeting without a local summary ends (configurable retention, 0 days by default).
-  The only audio kept longer is the one you asked to keep to play a meeting back (off by default,
+  The recording of a meeting whose text is still to be written (a first meeting stopped before the
+  transcription model was there) stays until the text is there or the meeting is deleted, even once
+  Khairan no longer tries by itself: it is all there is of what was said.
+  The only other audio kept longer is the one you asked to keep to play a meeting back (off by default,
   per meeting): one compact file per meeting in the `audio/` folder next to the database (mode
   600), where your microphone is silent for the whole time of an aside and the sentences said aside
   are cut out, never for a confidential meeting (marking a meeting confidential

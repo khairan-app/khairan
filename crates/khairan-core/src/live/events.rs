@@ -100,6 +100,7 @@ impl Session {
                 }
             }
             SidecarEvent::WakeTest { text } => {
+                self.live_model_is_ready();
                 if !self.wake_waiters.is_empty() {
                     let w = self.wake_waiters.remove(0);
                     let _ = w.send(Ok(text));
@@ -168,12 +169,21 @@ impl Session {
                         return;
                     }
                 }
+                if code.starts_with("file_") || (code == "bad_command" && self.file.is_some()) {
+                    self.on_file(SidecarEvent::Error { code, message, recoverable });
+                    return;
+                }
                 if code == "dictate_failed" {
                     self.on_dictation_error(&message);
                     // A dictation failure never marks the live meeting capture as failed.
                     return;
                 }
+                if code == "asr_skipped" && self.unwritten.skipped() {
+                    // Its recording gives it back: nothing is lost.
+                    return;
+                }
                 if code == "model_missing" {
+                    self.model_is_late();
                     // The live model is being downloaded (first use): a notice, not an error, shown
                     // without its code until the first sentence (issue #327), or until the download fails.
                     // Without a meeting, a dictation waits for it: the notification is enough.
@@ -259,11 +269,9 @@ impl Session {
             }
             SidecarEvent::RestProgress { meeting_id, done, total } => self.on_rest_progress(meeting_id, done, total),
             SidecarEvent::RestDone { meeting_id } => self.rest_over(&meeting_id, Ok(())),
-            // A recording import runs in a sidecar of its own (`recording_import`): never this one.
-            SidecarEvent::FileProgress { .. }
-            | SidecarEvent::FileSegment { .. }
-            | SidecarEvent::FileDone { .. }
-            | SidecarEvent::Unknown => {}
+            // The recording of a meeting: that of an import has a sidecar of its own (`recording_import`).
+            ev @ (SidecarEvent::FileProgress { .. } | SidecarEvent::FileSegment { .. } | SidecarEvent::FileDone { .. }) => self.on_file(ev),
+            SidecarEvent::Unknown => {}
         }
     }
 
@@ -296,6 +304,9 @@ impl Session {
             let _ = w.send(Err(anyhow!("le sidecar audio s'est arrêté")));
         }
         self.no_more_rest("le sidecar audio s'est arrêté");
+        self.file = None;
+        self.next_file = None;
+        self.unwritten.sidecar_gone();
         self.on_dictation_sidecar_exit();
         self.fail_calendar_requests("le sidecar audio s'est arrêté");
         self.inner.set_live_state(|s| s.sidecar = "error".into());
@@ -393,10 +404,13 @@ impl Session {
         });
     }
 
-    /// A sentence of the meeting or a dictation was written: the notice of the live model's download is over.
+    /// Something said was written: the notice of the live model's download is over, and the texts put off for lack of it are due.
     pub(super) fn live_model_is_ready(&mut self) {
         if self.model_notice.take().is_some() {
             self.show_notice();
+        }
+        if self.file_lacks_model {
+            self.file_lacks_model = !crate::jobs::texts_are_due(&self.inner);
         }
     }
 
@@ -481,19 +495,14 @@ impl Session {
     /// Writes a sentence of the meeting, with its speaker.
     pub(super) fn save_segment(&self, m: &Meeting, mut segment: NewSegment, live_speaker: Option<&str>) -> Result<Segment> {
         // Canal « them » : intervenant reconnu en direct (« S3 » → « Eux-3 »), sinon « Eux ».
-        segment.speaker = if segment.channel == "me" && m.in_person() {
-            // Présentiel : toutes les voix passent par le micro ; intervenants identifiés en fin de réunion.
-            ROOM_SPEAKER.to_string()
-        } else if segment.channel == "me" {
-            "Moi".to_string()
-        } else {
-            match live_speaker.and_then(crate::sidecar::live_speaker_label).map(|l| shifted(l, self.speaker_offset)) {
-                Some(label) => {
-                    self.inner.db.upsert_speaker(&m.id, &label, None)?;
-                    label
-                }
-                None => "Eux".to_string(),
+        let me = segment.channel == "me";
+        let live = live_speaker.filter(|_| !me).and_then(crate::sidecar::live_speaker_label);
+        segment.speaker = match live.map(|l| shifted(l, self.speaker_offset)) {
+            Some(label) => {
+                self.inner.db.upsert_speaker(&m.id, &label, None)?;
+                label
             }
+            None => speaker_of(m, me).to_string(),
         };
         self.inner.db.insert_segment(&segment)
     }
@@ -545,6 +554,7 @@ impl Session {
             }
         };
         self.clear_capture_failure();
+        self.unwritten.written();
         let mut seg = seg;
         if me {
             // Private sentences too: the loudspeaker echo of the call heard while the aside key is

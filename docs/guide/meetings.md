@@ -38,6 +38,13 @@ the transcript in a side panel.
   nothing is wrong. Pause, mute the mic in Khairan, delete a sentence, filter out sentences
   hallucinated from noise. Your vocabulary fixes the spelling of service, team and product names,
   and spelled-out acronyms are written as such ("p d f" → "PDF", "plan b" → "plan B").
+- **First meeting** (on Linux and Windows, after version 2.1.1): when the transcription model is not on
+  the computer yet, it is downloaded as soon as you start listening. You can stop before it is there:
+  the meeting is recorded from its start, and Khairan then writes its text from the recording, then
+  the summary you asked for. The meeting's page says where it stands and a notification tells you. If
+  you quit Khairan meanwhile, it goes on when you open it again. If the model cannot be downloaded,
+  the page says why and Khairan tries again by itself for a week, or at once with "Try again now".
+  The recording is kept until its text is written or the meeting deleted.
 - **Island** (macOS): while listening, a small black island at the top centre of the screen, merged
   with the camera notch (a pill below the menu bar on screens without one), shows that Khairan is
   listening and for how long. On hover: the latest sentences (a click opens the live transcript),

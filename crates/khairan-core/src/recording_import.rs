@@ -126,7 +126,7 @@ impl RecordingImport {
 }
 
 /// Time the sidecar gets to answer `cancel_file` before it is stopped anyway.
-const CANCEL_GRACE: Duration = Duration::from_secs(10);
+pub(crate) const CANCEL_GRACE: Duration = Duration::from_secs(10);
 
 /// How often a running import checks that no meeting is being listened to, here or in the app
 /// next to this core: the CLI's import learns that way that the app started listening.
@@ -165,8 +165,11 @@ pub(crate) struct Transcript {
 #[derive(Debug)]
 pub(crate) enum Failure {
     Cancelled,
-    /// The sidecar's `file_*` error code.
-    Sidecar(String),
+    /// The sidecar's `file_*` error code, and what it says of it.
+    Sidecar {
+        code: String,
+        message: String,
+    },
     /// Linux and Windows: a format only ffmpeg reads (Opus…), and no ffmpeg installed.
     NeedsFfmpeg,
     /// The sidecar stopped before answering.
@@ -185,7 +188,7 @@ impl Failure {
                 "Format non lu sans ffmpeg : installez ffmpeg pour importer les fichiers Opus.",
                 "Format not readable without ffmpeg: install ffmpeg to import Opus files.",
             ),
-            Failure::Sidecar(code) => match code.as_str() {
+            Failure::Sidecar { code, .. } => match code.as_str() {
                 "file_unsupported" => tr(lang, "Format de fichier non pris en charge.", "Unsupported file format."),
                 "file_damaged" => tr(lang, "Ce fichier est endommagé ou incomplet.", "This file is damaged or incomplete."),
                 "file_protected" => tr(
@@ -274,7 +277,7 @@ pub(crate) async fn follow(
             }
             SidecarEvent::Error { code, message, .. } if code.starts_with("file_") || code == "bad_command" => {
                 tracing::warn!("recording import: {code} ({message})");
-                return Err(if cancelled || code == "file_cancelled" { Failure::Cancelled } else { Failure::Sidecar(code) });
+                return Err(if cancelled || code == "file_cancelled" { Failure::Cancelled } else { Failure::Sidecar { code, message } });
             }
             _ => {}
         }
@@ -376,8 +379,23 @@ pub(crate) fn sweep_leftovers() {
     }
 }
 
-/// Removes the import's temporary folder when dropped.
-struct TempDir(PathBuf);
+/// A private folder of the cache for the sound that the sidecar decodes, removed when dropped.
+pub(crate) struct TempDir(PathBuf);
+
+impl TempDir {
+    /// `id` starts with `import-`: a folder left by a process that died is swept at the next start.
+    pub(crate) fn new(id: &str) -> Result<TempDir> {
+        let dir = TempDir(crate::paths::cache_dir().join(id));
+        crate::paths::create_private_dir(&dir.0)
+            .and_then(|()| std::fs::write(dir.0.join(OWNER_FILE), std::process::id().to_string()))
+            .context("dossier temporaire de l'import")?;
+        Ok(dir)
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
 
 impl Drop for TempDir {
     fn drop(&mut self) {
@@ -579,12 +597,7 @@ fn update(inner: &Inner, id: &str, f: impl FnOnce(&mut RecordingImport)) {
 
 /// The whole import: transcription by a sidecar of its own, then the meeting. Returns its id.
 async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, cancel: &CancellationToken) -> Result<String, Failure> {
-    let dir = crate::paths::cache_dir().join(&job.id);
-    crate::paths::create_private_dir(&dir).map_err(|e| Failure::Other(anyhow::Error::new(e).context("dossier temporaire de l'import")))?;
-    let _temp = TempDir(dir.clone());
-    // Swept at the next start if this process dies before removing the folder.
-    std::fs::write(dir.join(OWNER_FILE), std::process::id().to_string())
-        .map_err(|e| Failure::Other(anyhow::Error::new(e).context("dossier temporaire de l'import")))?;
+    let dir = TempDir::new(&job.id).map_err(Failure::Other)?;
     // Linux and Windows: formats the sidecar's decoder does not read (Opus…) go through ffmpeg when
     // installed, found here like every other program (the sidecar does not look it up itself).
     let ffmpeg = crate::paths::resolve_program("ffmpeg").ok().map(|p| p.to_string_lossy().into_owned());
@@ -594,11 +607,12 @@ async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, can
     process.send(SidecarCommand::TranscribeFile {
         request_id: job.id.clone(),
         file: job.file.to_string_lossy().into_owned(),
-        audio_dir: dir.to_string_lossy().into_owned(),
+        audio_dir: dir.path().to_string_lossy().into_owned(),
         language: job.language.clone(),
         vocabulary: job.vocabulary.clone(),
         diarize: true,
         voiceprints: inner.settings().privacy.remember_voices && !job.confidential,
+        live: false,
     });
     let transcript = follow(
         &mut events,
@@ -619,7 +633,7 @@ async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, can
     // The import's sidecar has no capture to save: stopped right away.
     drop(process);
     let transcript = transcript.map_err(|e| match e {
-        Failure::Sidecar(code) if code == "file_unsupported" && cfg!(any(target_os = "linux", windows)) && !has_ffmpeg => {
+        Failure::Sidecar { code, .. } if code == "file_unsupported" && cfg!(any(target_os = "linux", windows)) && !has_ffmpeg => {
             Failure::NeedsFfmpeg
         }
         e => e,
@@ -726,7 +740,7 @@ mod tests {
         let (tx, mut rx) = channel();
         tx.send(SidecarEvent::Error { code: "file_protected".into(), message: "DRM".into(), recoverable: true }).unwrap();
         let r = follow(&mut rx, "r1", |_| {}, &CancellationToken::new(), CANCEL_GRACE, |_| {}).await;
-        assert!(matches!(&r, Err(Failure::Sidecar(c)) if c == "file_protected"), "{r:?}");
+        assert!(matches!(&r, Err(Failure::Sidecar { code, .. }) if code == "file_protected"), "{r:?}");
         let message = r.unwrap_err().message("en");
         assert!(message.contains("DRM"), "{message}");
         drop(tx);
@@ -983,17 +997,18 @@ done
 
     #[test]
     fn every_failure_has_a_message_in_both_languages() {
+        let refused = |code: &str| Failure::Sidecar { code: code.into(), message: "x".into() };
         let failures = || {
             vec![
                 Failure::Cancelled,
                 Failure::Stopped,
                 Failure::NoSpeech,
                 Failure::NeedsFfmpeg,
-                Failure::Sidecar("file_unsupported".into()),
-                Failure::Sidecar("file_damaged".into()),
-                Failure::Sidecar("file_protected".into()),
-                Failure::Sidecar("file_empty".into()),
-                Failure::Sidecar("file_failed".into()),
+                refused("file_unsupported"),
+                refused("file_damaged"),
+                refused("file_protected"),
+                refused("file_empty"),
+                refused("file_failed"),
             ]
         };
         for (fr, en) in failures().iter().zip(failures()) {

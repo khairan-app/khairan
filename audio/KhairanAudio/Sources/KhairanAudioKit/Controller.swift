@@ -760,7 +760,7 @@ actor Controller {
 
     private func runJobProcess(_ job: JobProcess, line: String, request: FileTranscriptionRequest?,
                                failure: (code: ErrorCode, message: String)) async {
-        if request == nil, let pendingStop {
+        if let pendingStop {
             await pendingStop.value
         }
         if session == nil, activeDictation == nil {
@@ -770,14 +770,13 @@ actor Controller {
         let output = self.output
         var answered = false
         do {
-            answered = try await job.run(command: line) { output.sendEncoded($0) }
+            answered = try await job.run(command: line, over: { self.leaveFile(job) }) { output.sendEncoded($0) }
         } catch {
             Log.error("job process could not start: \(error)")
         }
         jobProcesses[ObjectIdentifier(job)] = nil
         if let request {
-            if fileProcess === job { fileProcess = nil }
-            fileJob = nil
+            leaveFile(job)
             // Left behind by a job process that crashed.
             let wav = URL(fileURLWithPath: request.audioDir, isDirectory: true)
                 .appendingPathComponent(FileTranscriptionRequest.decodedFile)
@@ -786,6 +785,12 @@ actor Controller {
         if !answered, !shuttingDown {
             output.send(.error(code: failure.code, message: failure.message, recoverable: true))
         }
+    }
+
+    /// The file that `job` reads is over: another one may be asked for.
+    private func leaveFile(_ job: JobProcess) {
+        guard fileProcess === job else { return }
+        (fileProcess, fileJob) = (nil, nil)
     }
 
     /// In the job process (`khairan-audio --job`): runs the job of `line` and returns once it
@@ -833,7 +838,7 @@ actor Controller {
             Log.info("file decoded: \(String(format: "%.1f", duration)) s of audio in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
             try cancel.check()
 
-            let recognize = try await fileRecognizer(language: request.language)
+            let recognize = try await fileRecognizer(language: request.language, live: request.live, cancel: cancel)
             let source: AudioClipSource
             do {
                 source = try WavClipReader(wav)
@@ -878,19 +883,33 @@ actor Controller {
         }
     }
 
-    /// The model that transcribes a file: the end-of-meeting one in `language`, else the live one
-    /// with `language` as its hint (a language the final model does not know).
-    private func fileRecognizer(language: String) async throws -> ([Float]) async throws -> String {
-        do {
-            let final = try await models.finalRecognizer(language: language, captureRunning: session != nil)
-            return { try await final.transcribe($0) }
-        } catch {
-            Log.warn("file transcription: end-of-meeting model unavailable for \(language) (\(error)): live model used")
+    /// The model that transcribes a file: the end-of-meeting one in `language`, else (a language it
+    /// does not know), or when `live`, the live one with `language` as its hint, which may have to be
+    /// downloaded first. When `live`, what this model writes on noise is left out, as while listening.
+    private func fileRecognizer(language: String, live: Bool, cancel: CancelFlag) async throws -> ([Float]) async throws -> String {
+        if !live {
+            do {
+                let final = try await models.finalRecognizer(language: language, captureRunning: session != nil)
+                return { try await final.transcribe($0) }
+            } catch {
+                Log.warn("file transcription: end-of-meeting model unavailable for \(language) (\(error)): live model used")
+            }
         }
-        guard let live = await models.recognizer() else {
-            throw FileImportError.failed("modèle de transcription indisponible")
+        let models = self.models
+        guard let recognizer = try await cancel.waitFor({ await models.recognizer() }) else {
+            throw FileImportError.noModel
         }
-        return { try await live.transcribeDetailed($0, language: language).text }
+        return { samples in
+            let (text, confidence) = try await recognizer.transcribeDetailed(samples, language: language)
+            let duration = Double(samples.count) / AudioFormat.sampleRate
+            if live, !text.isEmpty, let why = HallucinationFilter.rejection(
+                text: text, confidence: confidence, duration: duration, rmsDb: HallucinationFilter.rmsDb(samples)
+            ) {
+                Log.info("file: sentence dropped (\(text.count) chars, \(String(format: "%.1f", duration)) s): \(why)")
+                return ""
+            }
+            return text
+        }
     }
 
     /// Speaker turns of the decoded file; none when diarization fails (the transcript is kept).

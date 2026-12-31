@@ -101,6 +101,33 @@ final class JobProcessTests: XCTestCase {
         let answers = try await sent.waitFor(count: 2)
         XCTAssertEqual(answers[1]["code"] as? String, "file_failed")
     }
+
+    /// The two channels of a meeting are asked for one after the other. The process that answered about the first gives a
+    /// gigabyte back to the system before it leaves: the second is not refused meanwhile, and is the one that runs from then on.
+    func testTheNextFileIsTakenAsSoonAsTheFirstIsAnswered() async throws {
+        let sent = Lines()
+        let controller = Controller(output: Output(writer: { sent.add($0); return true }), jobProgram: shell("""
+            read cmd
+            case "$cmd" in
+              *r1*) echo '{"type":"file_done","request_id":"r1","duration":1,"turns":[]}'; sleep 0.3 ;;
+              *) read cancel; echo '{"type":"error","code":"file_cancelled","message":"x","recoverable":true}' ;;
+            esac
+            """))
+        func ask(_ id: String) async {
+            await controller.handle(line: #"{"cmd":"transcribe_file","request_id":"\#(id)","file":"/them.wav","audio_dir":"\#(dir.path)","language":"fr","vocabulary":[],"diarize":false}"#)
+        }
+
+        await ask("r1")
+        _ = try await sent.first()
+        await ask("r2")
+        // The first process leaves.
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertEqual(sent.all().count, 1, "the second file is refused: \(sent.all())")
+        await ask("r3")
+        await controller.handle(line: Controller.cancelLine("r2"))
+        let answers = try await sent.waitFor(count: 3)
+        XCTAssertEqual(answers.dropFirst().map { $0["code"] as? String }, ["file_failed", "file_cancelled"])
+    }
 }
 
 /// Lines written, kept in order.

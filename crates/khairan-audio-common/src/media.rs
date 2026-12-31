@@ -1,6 +1,6 @@
-//! Decoding of imported recordings (`transcribe_file`, docs/contracts.md §2, "Recording import"):
-//! the file's first audio track becomes a 16 kHz mono WAV, written as it is decoded, so memory
-//! stays flat whatever the length of the file. The original is only read.
+//! Decoding of the recordings to transcribe (`transcribe_file`, docs/contracts.md §2, "Recording
+//! import"): the file's first audio track becomes a 16 kHz mono WAV, written as it is decoded, so
+//! memory stays flat whatever the length of the file. The original is only read.
 //!
 //! Symphonia (pure Rust) reads WAV, AIFF, CAF, MP3, AAC and ALAC in MP4/M4A/MOV, FLAC, and Vorbis
 //! in Ogg or Matroska/WebM. What it cannot decode (Opus above all) goes to `ffmpeg` when the core
@@ -28,6 +28,8 @@ pub enum FileError {
     Protected,
     Empty(String),
     Cancelled,
+    /// The transcription model is not there, and why: its download failed.
+    NoModel(String),
     Failed(String),
 }
 
@@ -39,6 +41,7 @@ impl FileError {
             FileError::Protected => ErrorCode::FileProtected,
             FileError::Empty(_) => ErrorCode::FileEmpty,
             FileError::Cancelled => ErrorCode::FileCancelled,
+            FileError::NoModel(_) => ErrorCode::FileNoModel,
             FileError::Failed(_) => ErrorCode::FileFailed,
         }
     }
@@ -51,6 +54,7 @@ impl FileError {
             FileError::Protected => "Fichier protégé (DRM) : son audio ne peut pas être lu.".into(),
             FileError::Empty(why) => format!("Aucun son exploitable : {why}"),
             FileError::Cancelled => "Transcription du fichier annulée.".into(),
+            FileError::NoModel(why) => format!("Modèle de transcription indisponible : {why}"),
             FileError::Failed(why) => format!("Transcription du fichier impossible : {why}"),
         }
     }

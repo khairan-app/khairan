@@ -27,6 +27,8 @@ struct FileTranscriptionRequest: Equatable {
     var diarize: Bool = false
     /// With `diarize`, also send the speakers' voiceprints.
     var voiceprints: Bool = false
+    /// By the live transcription model.
+    var live: Bool = false
 
     /// Name of the decoded audio in `audioDir` (`DECODED_FILE` in khairan-protocol).
     static let decodedFile = "decoded.wav"
@@ -43,6 +45,8 @@ enum FileImportError: Error, Equatable, CustomStringConvertible {
     case protected
     case empty(String)
     case cancelled
+    /// The transcription model is not there: its download failed.
+    case noModel
     case failed(String)
 
     var code: ErrorCode {
@@ -52,6 +56,7 @@ enum FileImportError: Error, Equatable, CustomStringConvertible {
         case .protected: return .fileProtected
         case .empty: return .fileEmpty
         case .cancelled: return .fileCancelled
+        case .noModel: return .fileNoModel
         case .failed: return .fileFailed
         }
     }
@@ -64,6 +69,7 @@ enum FileImportError: Error, Equatable, CustomStringConvertible {
         case .protected: return "Fichier protégé (DRM) : son audio ne peut pas être lu."
         case let .empty(why): return "Aucun son exploitable : \(why)"
         case .cancelled: return "Transcription du fichier annulée."
+        case .noModel: return "Modèle de transcription indisponible."
         case let .failed(why): return "Transcription du fichier impossible : \(why)"
         }
     }
@@ -85,6 +91,25 @@ final class CancelFlag: @unchecked Sendable {
 
     func check() throws {
         if isCancelled { throw FileImportError.cancelled }
+    }
+
+    /// What `operation` gives, however long it takes. Cancelled meanwhile, it is no longer waited for.
+    func waitFor<T>(_ operation: @escaping () async -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            let once = OnceFlag()
+            let watch = Task {
+                while !isCancelled {
+                    // Refused once the operation has ended.
+                    do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+                }
+                if once.claim() { continuation.resume(throwing: FileImportError.cancelled) }
+            }
+            Task {
+                let value = await operation()
+                watch.cancel()
+                if once.claim() { continuation.resume(returning: value) }
+            }
+        }
     }
 }
 
@@ -238,7 +263,8 @@ enum FileTranscriber {
 
     /// Cuts `source` into sentences and transcribes each one, reading 30 s at a time. Sends each
     /// usable sentence to `emit(t0, t1, text)` and the seconds read so far to `progress`.
-    /// Returns the number of sentences sent.
+    /// Returns the number of sentences sent. One sentence that the model fails on does not end the file, but a file of
+    /// which it gave nothing has failed: nobody would know that something was said in it.
     @discardableResult
     static func transcribe(source: AudioClipSource,
                            vad: VoiceActivityDetector,
@@ -254,6 +280,7 @@ enum FileTranscriber {
         let rate = Double(config.sampleRate)
         var pending: [Float] = []
         var sent = 0
+        var refused: Error?
         var position = 0
 
         func handle(_ utterance: Utterance) async throws {
@@ -262,8 +289,8 @@ enum FileTranscriber {
             do {
                 raw = try await recognize(utterance.samples).trimmingCharacters(in: .whitespacesAndNewlines)
             } catch {
-                // One sentence the model fails on does not end the import.
                 Log.warn("file transcription: sentence at \(String(format: "%.1f", utterance.t0)) s failed (\(error))")
+                refused = error
                 return
             }
             guard Retranscriber.usable(raw, duration: utterance.duration) else {
@@ -301,6 +328,8 @@ enum FileTranscriber {
         if let utterance = segmenter.flush() {
             try await handle(utterance)
         }
+        try cancel.check()
+        if sent == 0, let refused { throw FileImportError.failed("\(refused)") }
         return sent
     }
 }

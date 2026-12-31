@@ -128,7 +128,7 @@ pub struct MeetingContext {
     /// The meeting's last summary or correlation, when it failed: which, and why.
     #[serde(default)]
     pub failure: Option<JobFailure>,
-    /// The meeting was recorded by this phone: where its text is.
+    /// The text of the meeting is written from its recording: where it is.
     #[serde(default)]
     pub recorded_here: Option<RecordedHere>,
     /// The language chosen for the text of this meeting, when one was (`set_live_language`).
@@ -136,11 +136,12 @@ pub struct MeetingContext {
     pub language: Option<String>,
 }
 
-/// A meeting recorded by this phone (`MeetingContext.recorded_here`).
+/// A meeting whose text is written from its recording (`MeetingContext.recorded_here`): any one that this phone recorded, or one
+/// that this computer listened to before its transcription model was there.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RecordedHere {
     pub text: TextState,
-    /// Why, when it failed.
+    /// Why, when it failed or could not be written yet.
     pub error: Option<String>,
     /// The recording did not end by the user's hand: the last second kept.
     pub cut_at_s: Option<f64>,

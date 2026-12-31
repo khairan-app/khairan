@@ -299,18 +299,17 @@ fn fail_panicked_job(inner: &Inner, job: &Job) -> Result<()> {
             }
         }
     }
-    // As when diarization fails: the summary still follows.
     if job.kind == JobKind::Diarize
         && let Some(mid) = job.meeting_id.as_deref()
         && inner.db.meeting_exists(mid)?
     {
-        queue_report(inner, mid, job)?;
+        after_failed_processing(inner, mid, job)?;
     }
     if recorded {
         notify_failure(inner, job, PANIC_ERROR);
     }
     // The meeting list too, when a summary's meeting stopped waiting for it.
-    refresh_report_tab(inner, job);
+    refresh_meeting(inner, job);
     release_audio(inner, job);
     Ok(())
 }
@@ -321,6 +320,8 @@ fn fail_panicked_job(inner: &Inner, job: &Job) -> Result<()> {
 pub(crate) fn recover_jobs(inner: &Inner) {
     let abandoned = request_error(inner, ABANDONED);
     settle_recovered(inner, inner.db.recover_jobs(&abandoned), &abandoned);
+    // Khairan opens, perhaps on another network than the one that refused the model.
+    texts_are_due(inner);
 }
 
 /// [`recover_jobs`] for the jobs of a CLI that ended without finishing them, while this process
@@ -355,13 +356,12 @@ fn settle_recovered(inner: &Inner, recovered: Result<RecoveredJobs>, abandoned: 
                 });
             }
         }
-        // As when diarization fails: the summary still follows.
         if job.kind == JobKind::Diarize
             && let Some(mid) = job.meeting_id.as_deref()
         {
             match inner.db.meeting_exists(mid) {
                 Ok(true) => {
-                    if let Err(e) = queue_report(inner, mid, &job) {
+                    if let Err(e) = after_failed_processing(inner, mid, &job) {
                         tracing::error!(job = job.id, "summary of meeting {mid} not queued: {e:#}");
                     }
                 }
@@ -378,7 +378,7 @@ fn settle_recovered(inner: &Inner, recovered: Result<RecoveredJobs>, abandoned: 
     }
 }
 
-/// Tells the user that a summary, a correlation, an action check or a project status failed;
+/// Tells the user that a summary, a correlation, an action check, a project status or the text of a meeting failed;
 /// other jobs fail silently.
 fn notify_failure(inner: &Inner, job: &Job, msg: &str) {
     let title = match job.kind {
@@ -389,6 +389,7 @@ fn notify_failure(inner: &Inner, job: &Job, msg: &str) {
         JobKind::RewriteMemo => inner.tr("⚠️ Reformulation en échec", "⚠️ Rewrite failed"),
         JobKind::AssistMemo => inner.tr("⚠️ Assistant de note en échec", "⚠️ Note assist failed"),
         JobKind::TranslateReport | JobKind::TranslateTranscript => inner.tr("⚠️ Traduction en échec", "⚠️ Translation failed"),
+        JobKind::Diarize if reads_recording(inner, job) => inner.tr("⚠️ Transcription en échec", "⚠️ Transcription failed"),
         // A request tells the user itself (`run_request`); the other jobs fail silently.
         JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export => return,
     };
@@ -495,6 +496,14 @@ pub(crate) async fn execute(inner: &Arc<Inner>, job: Job) {
     tracing::info!("tâche {id} ({kind}) démarrée");
     // A job handed to another agent (its quota) runs with it.
     let res = crate::quota::with_job_agent(&job, run(inner, &job)).await;
+    if let Err(e) = &res
+        && reads_recording(inner, &job)
+        && let Some((seconds, failed)) = text_waits(&job, e)
+    {
+        put_off_text(inner, &job, e, seconds, failed);
+        release_audio(inner, &job);
+        return;
+    }
     // A meeting started being listened to between two steps of a local summary, or while a phone was writing the text of
     // another one: tried again later.
     if res.as_ref().is_err_and(ListeningStarted::find) {
@@ -523,7 +532,7 @@ pub(crate) async fn execute(inner: &Arc<Inner>, job: Job) {
     if is_project_job(kind) {
         inner.emit(CoreEvent::MeetingsChanged);
     }
-    refresh_report_tab(inner, &job);
+    refresh_meeting(inner, &job);
     if kind == JobKind::RewriteMemo
         && let Some(mid) = job.memo_id
     {
@@ -542,12 +551,11 @@ fn is_project_job(kind: JobKind) -> bool {
     matches!(kind, JobKind::CheckActions | JobKind::ProjectStatus)
 }
 
-/// After a summary or a correlation ended, whatever the outcome: the meeting window reads again
-/// what is in progress and what failed (`MeetingContext`), now that the job is no longer running.
-fn refresh_report_tab(inner: &Inner, job: &Job) {
-    if matches!(job.kind, JobKind::Report | JobKind::Correlate | JobKind::TranslateReport | JobKind::TranslateTranscript)
-        && job.meeting_id.is_some()
-    {
+/// After what comes with the end of a meeting ended (its text and its speakers, a summary, a correlation), whatever the outcome:
+/// the meeting window reads again what is in progress and what failed (`MeetingContext`), now that the job is no longer running.
+fn refresh_meeting(inner: &Inner, job: &Job) {
+    use JobKind::{Correlate, Diarize, Report, TranslateReport, TranslateTranscript};
+    if matches!(job.kind, Diarize | Report | Correlate | TranslateReport | TranslateTranscript) && job.meeting_id.is_some() {
         inner.emit(CoreEvent::MeetingsChanged);
     }
 }
@@ -596,6 +604,73 @@ fn defer_local_summary(inner: &Inner, job: &Job) {
         Ok(true) => {}
         Ok(false) => tracing::warn!(job = job.id, "local summary not deferred: the job changed meanwhile"),
         Err(e) => tracing::error!(job = job.id, "cannot defer the local summary: {e:#}"),
+    }
+}
+
+/// Whether this job writes the text of a meeting from its recording, before its speakers.
+pub(crate) fn writes_text(job: &Job) -> bool {
+    job.kind == JobKind::Diarize && job.payload.get("text").and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
+
+/// [`writes_text`], of a meeting that a computer listened to: what it did not write meanwhile.
+fn reads_recording(inner: &Inner, job: &Job) -> bool {
+    inner.device.has_agents() && writes_text(job)
+}
+
+/// Seconds before such a text is tried again, after each failure.
+const TEXT_AGAIN_S: [i64; 2] = [60, 300];
+/// How long it waits for the transcription model, in seconds: a company's network may refuse its download for days.
+const NO_MODEL_S: i64 = 7 * 24 * 3600;
+/// The longest between two tries meanwhile: a download that is cut each time starts again from nothing, hundreds of megabytes.
+const NO_MODEL_AGAIN_S: i64 = 6 * 3600;
+
+/// In how many seconds a text that could not be written is tried again, and whether that counts as a failure. `None`: it is given
+/// up.
+fn text_waits(job: &Job, err: &anyhow::Error) -> Option<(i64, bool)> {
+    if ListeningStarted::find(err) {
+        return Some((LOCAL_RETRY_S, false));
+    }
+    if err.is::<crate::live::NoModel>() {
+        let queued = khairan_protocol::parse_rfc3339(&job.created_at).map_or(jiff::Timestamp::MIN, |at| at.timestamp());
+        let waited = jiff::Timestamp::now().duration_since(queued).as_secs();
+        // Soon after a connection that was cut, now and then for one that stays so.
+        return (waited < NO_MODEL_S).then(|| ((waited / 2).clamp(60, NO_MODEL_AGAIN_S), false));
+    }
+    let failures = job.payload.get(crate::db::TEXT_TRIES).and_then(serde_json::Value::as_u64).unwrap_or(0);
+    TEXT_AGAIN_S.get(usize::try_from(failures).ok()?).map(|seconds| (*seconds, true))
+}
+
+/// The texts put off are tried now: what they waited for may have changed. Returns whether none is left: one that is being written
+/// may have been refused for the same reason, and be about to be put off.
+pub(crate) fn texts_are_due(inner: &Inner) -> bool {
+    let (due, writing) = match inner.db.texts_are_due() {
+        Ok(found) => found,
+        Err(e) => {
+            tracing::error!("the texts put off are not tried now: {e:#}");
+            return false;
+        }
+    };
+    if due > 0 {
+        inner.jobs_notify.notify_one();
+        // The meeting page said why they waited.
+        inner.emit(CoreEvent::MeetingsChanged);
+    }
+    !writing
+}
+
+fn put_off_text(inner: &Inner, job: &Job, err: &anyhow::Error, seconds: i64, failed: bool) {
+    let listening = ListeningStarted::find(err);
+    // A meeting listened to meanwhile says nothing of why the text was not there.
+    let why = if listening { job.error.clone().unwrap_or_default() } else { format!("{err:#}") };
+    match inner.db.put_off_text(job, failed, &crate::db::utc_in(seconds), &why) {
+        // The meeting page says why it waits.
+        Ok(true) if !listening => {
+            tracing::warn!(job = job.id, "text tried again in {seconds} s: {why}");
+            inner.emit(CoreEvent::MeetingsChanged);
+        }
+        // Its meeting was deleted, or is listened to again.
+        Ok(_) => {}
+        Err(e) => tracing::error!(job = job.id, "cannot put the text off: {e:#}"),
     }
 }
 
@@ -736,7 +811,11 @@ fn end_failed(inner: &Inner, job: &Job, err: &anyhow::Error, backup: Option<&str
     // another run has taken over: neither its meeting nor the user hears about this one.
     let waiting = awaits_summary(inner, job)?;
     if inner.db.finish_job(job, status, Some(&msg))? && status == "error" {
-        if waiting {
+        let no_text = reads_recording(inner, job);
+        if no_text && let Some(mid) = job.meeting_id.as_deref() {
+            inner.db.settle_without_summary(mid)?;
+        }
+        if waiting || no_text {
             inner.emit(CoreEvent::MeetingsChanged);
         }
         notify_failure(inner, job, &msg);
@@ -1205,11 +1284,27 @@ async fn run_diarize(inner: &Arc<Inner>, job: &Job) -> Result<()> {
     let mid = job.meeting_id.clone().context("réunion manquante")?;
     // A meeting listened to again is processed when it stops, over all of it.
     let superseded = inner.post_meeting_work(&mid);
-    if inner.db.get_meeting(&mid)?.is_some_and(|m| m.status == "live") {
+    let unwritten = reads_recording(inner, job);
+    if !unwritten && inner.db.get_meeting(&mid)?.is_some_and(|m| m.status == "live") {
         return Ok(());
     }
     if !inner.device.has_agents() {
         return write_up(inner, &mid, &superseded).await;
+    }
+    if unwritten {
+        // The app closed while the model is downloaded is no failure.
+        inner.db.text_goes_on(&mid)?;
+        // The meeting page may still say why the last try failed.
+        inner.emit(CoreEvent::MeetingsChanged);
+        crate::live::write_from_recording(inner, &mid, &superseded).await?;
+        let Some(m) = inner.db.get_meeting(&mid)? else { return Ok(()) };
+        // Confidential: its text, and nothing more without the local AI (D-001).
+        if m.confidential && !inner.confidential_local_summary() {
+            if inner.db.settle_without_summary(&mid)? {
+                inner.emit(CoreEvent::MeetingsChanged);
+            }
+            return Ok(());
+        }
     }
     // Retranscription d'abord (même audio, mêmes bornes) : le compte rendu lira le texte final.
     match crate::live::retranscribe(inner, &mid, &superseded).await {
@@ -1311,6 +1406,17 @@ async fn keep_audio(inner: &Arc<Inner>, mid: &str) {
     } else if let Err(e) = tokio::task::spawn_blocking(keep).await {
         tracing::warn!("kept audio of meeting {mid}, left to the maintenance: {e}");
     }
+}
+
+/// After a failed diarization, the summary still comes; but for a meeting whose text is not written, which has nothing to
+/// summarise yet.
+fn after_failed_processing(inner: &Inner, mid: &str, job: &Job) -> Result<()> {
+    if !reads_recording(inner, job) {
+        return queue_report(inner, mid, job);
+    }
+    inner.db.settle_without_summary(mid)?;
+    inner.emit(CoreEvent::MeetingsChanged);
+    Ok(())
 }
 
 /// After a diarization: queues the automatic summary unless one is already pending or running. It
@@ -1672,6 +1778,18 @@ mod tests {
             core.db().claim_job(&[JobKind::Diarize]).unwrap().unwrap();
             recover_jobs(&core.inner);
         }
+        assert!(core.db().has_job(JobKind::Report, "m1", &["pending"]).unwrap());
+    }
+
+    /// Nor does one that fails lose it: only a text to be tried again makes its summary wait.
+    #[test]
+    fn summary_asked_survives_a_diarization_that_fails() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        insert_meeting(&core, "m1", "ended", false);
+        core.db().enqueue_job(JobKind::Diarize, Some("m1"), &serde_json::json!({})).unwrap();
+        core.report_now("m1").unwrap();
+        let job = core.db().claim_job(&[JobKind::Diarize]).unwrap().unwrap();
+        core.db().finish_job(&job, "error", Some("out of memory")).unwrap();
         assert!(core.db().has_job(JobKind::Report, "m1", &["pending"]).unwrap());
     }
 
