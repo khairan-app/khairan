@@ -15,7 +15,7 @@
 //!   travels in `extra`.
 
 use tauri::AppHandle;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use tauri::Manager;
 
 /// Click handler for notifications: opens Khairan, on the notification's route if it has one.
@@ -42,22 +42,30 @@ pub(crate) fn init(app: &AppHandle) {
 }
 
 /// The notice that listening goes on after the call the meeting started from has ended (#1291).
-/// On macOS its « Arrêter l’écoute » button stops listening for `notice`; elsewhere the notification
-/// opens the Live screen, where the same message and button are.
+/// On macOS and Windows its « Arrêter l’écoute » button stops listening for `notice`; on Linux the
+/// notification opens the Live screen, where the same message and button are.
 pub(crate) fn show_call_end(app: &AppHandle, notice: u64, title: &str, body: &str) {
+    #[cfg(any(target_os = "macos", windows))]
+    let label = {
+        let lang = app.try_state::<crate::AppState>().map(|s| s.core.settings().lang().to_string()).unwrap_or_else(|| "fr".into());
+        khairan_core::i18n::tr(&lang, "Arrêter l’écoute", "Stop listening")
+    };
     #[cfg(target_os = "macos")]
     if mac::ready() {
-        let lang = app.try_state::<crate::AppState>().map(|s| s.core.settings().lang().to_string()).unwrap_or_else(|| "fr".into());
-        let label = khairan_core::i18n::tr(&lang, "Arrêter l’écoute", "Stop listening");
         let (title, body) = (title.to_string(), body.to_string());
         if let Err(e) = app.run_on_main_thread(move || mac::deliver_call_end(&title, &body, notice, &label)) {
             tracing::warn!("notification: {e}");
         }
         return;
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = notice;
-    show(app, title, body, Some("/live"));
+    #[cfg(windows)]
+    win::show(app, title, body, Entry::call_end(notice), Some(label));
+    #[cfg(not(windows))]
+    {
+        #[cfg(not(target_os = "macos"))]
+        let _ = notice;
+        show(app, title, body, Some("/live"));
+    }
 }
 
 pub(crate) fn show(app: &AppHandle, title: &str, body: &str, route: Option<&str>) {
@@ -71,15 +79,7 @@ pub(crate) fn show(app: &AppHandle, title: &str, body: &str, route: Option<&str>
         return;
     }
     #[cfg(windows)]
-    {
-        let (app, title, body, route) = (app.clone(), title.to_string(), body.to_string(), route.map(String::from));
-        // Another program of Windows draws it: never waited for on the main thread.
-        tauri::async_runtime::spawn_blocking(move || {
-            if let Err(e) = win::deliver(&app, &title, &body, route) {
-                tracing::warn!("notification: {e}");
-            }
-        });
-    }
+    win::show(app, title, body, Entry::open(route.map(String::from)), None);
     #[cfg(not(windows))]
     {
         use tauri_plugin_notification::NotificationExt;
@@ -99,15 +99,28 @@ pub(crate) fn show(app: &AppHandle, title: &str, body: &str, route: Option<&str>
 
 /// What a click on a notification does: the route it opens, and, for a call-end notice (#1291),
 /// the notice its « Arrêter l’écoute » button stops listening for.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     route: Option<String>,
     stop_notice: Option<u64>,
 }
 
+#[cfg(any(target_os = "macos", windows, test))]
+impl Entry {
+    fn open(route: Option<String>) -> Self {
+        Self { route, stop_notice: None }
+    }
+
+    /// A call-end notice (#1291): its body opens the Live screen, its button stops listening for
+    /// `notice` only.
+    fn call_end(notice: u64) -> Self {
+        Self { route: Some("/live".into()), stop_notice: Some(notice) }
+    }
+}
+
 /// What a click on a notification does.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ClickAction {
     /// The button of a call-end notice: stop listening for its notice (#1291).
@@ -119,13 +132,35 @@ enum ClickAction {
 /// The action of a click. Only the button of a call-end notice stops listening, and only for its
 /// own notice. Any other click, the body of a notification, or the button of one whose entry was
 /// forgotten, opens Khairan on the notification's route (the home page when unknown).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 fn click_action(entry: Option<&Entry>, on_button: bool) -> ClickAction {
     match entry {
         Some(Entry { stop_notice: Some(notice), .. }) if on_button => ClickAction::StopListening { notice: *notice },
         Some(entry) => ClickAction::Open { route: entry.route.clone() },
         None => ClickAction::Open { route: None },
     }
+}
+
+/// The button of a call-end notice: asks the core to stop listening for `notice`, which it does only
+/// while that notice is the current one (#1291). When it does not stop, or the stop fails, Khairan
+/// opens on the Live screen, where the state is shown.
+#[cfg(any(target_os = "macos", windows))]
+fn stop_call_end(app: &AppHandle, notice: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(st) = app.try_state::<crate::AppState>() else { return };
+        let stopped = match st.core.stop_after_call_end(notice).await {
+            Ok(stopped) => stopped,
+            Err(e) => {
+                tracing::warn!("call-end notice: listening not stopped: {e:#}");
+                false
+            }
+        };
+        if !stopped {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || crate::tray::show_main(&handle, Some("/live")));
+        }
+    });
 }
 
 /// Entries of the notifications delivered by this process, by notification identifier, so a click
@@ -150,13 +185,11 @@ impl Routes {
     /// across launches (`launch` tells launches apart), since Notification Center replaces a
     /// delivered notification that has the same identifier.
     fn add(&mut self, launch: u128, route: Option<String>) -> String {
-        self.push(launch, Entry { route, stop_notice: None })
+        self.push(launch, Entry::open(route))
     }
 
-    /// A call-end notice (#1291): its body opens the Live screen, its button stops listening for
-    /// `notice` only.
     fn add_call_end(&mut self, launch: u128, notice: u64) -> String {
-        self.push(launch, Entry { route: Some("/live".into()), stop_notice: Some(notice) })
+        self.push(launch, Entry::call_end(notice))
     }
 
     fn push(&mut self, launch: u128, entry: Entry) -> String {
@@ -179,7 +212,7 @@ impl Routes {
 #[cfg(target_os = "macos")]
 #[expect(deprecated, reason = "NSUserNotification still works; UserNotifications needs a signed app and a permission prompt")]
 mod mac {
-    use super::{ClickAction, Routes, click_action};
+    use super::{ClickAction, Routes, click_action, stop_call_end};
     use objc2::rc::Retained;
     use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -188,7 +221,7 @@ mod mac {
         NSUserNotificationCenterDelegate,
     };
     use std::sync::{Mutex, OnceLock};
-    use tauri::{AppHandle, Manager};
+    use tauri::AppHandle;
 
     /// The app, for the click delegate; set once the delegate is installed.
     static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -295,35 +328,17 @@ mod mac {
         center.removeDeliveredNotification(notification);
         let on_button = notification.activationType() == NSUserNotificationActivationType::ActionButtonClicked;
         match click_action(entry.as_ref(), on_button) {
-            ClickAction::StopListening { notice } => stop_call_end(notice),
+            ClickAction::StopListening { notice } => {
+                if let Some(app) = APP.get() {
+                    stop_call_end(app, notice);
+                }
+            }
             ClickAction::Open { route } => {
                 if let Some(app) = APP.get() {
                     crate::tray::show_main(app, route.as_deref());
                 }
             }
         }
-    }
-
-    /// The button of a call-end notice (main thread): asks the core to stop listening for `notice`,
-    /// which it does only while that notice is the current one (#1291). When it does not stop, or
-    /// the stop fails, Khairan opens on the Live screen, where the state is shown. Off the main
-    /// thread.
-    fn stop_call_end(notice: u64) {
-        let Some(app) = APP.get().cloned() else { return };
-        tauri::async_runtime::spawn(async move {
-            let Some(st) = app.try_state::<crate::AppState>() else { return };
-            let stopped = match st.core.stop_after_call_end(notice).await {
-                Ok(stopped) => stopped,
-                Err(e) => {
-                    tracing::warn!("call-end notice: listening not stopped: {e:#}");
-                    false
-                }
-            };
-            if !stopped {
-                let handle = app.clone();
-                let _ = app.run_on_main_thread(move || crate::tray::show_main(&handle, Some("/live")));
-            }
-        });
     }
 }
 
@@ -336,11 +351,12 @@ fn for_xml(text: &str) -> String {
 
 #[cfg(windows)]
 mod win {
+    use super::{ClickAction, Entry, click_action, stop_call_end};
     use ::windows::{
-        Data::Xml::Dom::XmlDocument,
+        Data::Xml::Dom::{XmlDocument, XmlElement},
         Foundation::TypedEventHandler,
-        UI::Notifications::{ToastNotification, ToastNotificationManager},
-        core::{HSTRING, IInspectable, Ref, Result, h},
+        UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager},
+        core::{HSTRING, IInspectable, Interface, Ref, Result, h},
     };
     use tauri::AppHandle;
 
@@ -348,29 +364,57 @@ mod win {
     /// that no shortcut of the Start menu has.
     const POWERSHELL: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
 
-    /// Shows a notification. A click on it opens Khairan on `route` for as long as Khairan runs,
-    /// wherever the notification is by then. Windows tells of a click in the notification centre because the
-    /// installer writes the name used here in the registry (`installer-hooks.nsh`): of a name that only a
-    /// shortcut has, it tells none.
-    pub(super) fn deliver(app: &AppHandle, title: &str, body: &str, route: Option<String>) -> Result<()> {
-        let toast = toast(title, body)?;
+    /// What Windows says of a click on the button.
+    pub(super) const BUTTON: &str = "button";
+
+    /// Shows a notification, with a button titled `button` if there is one. A click does what
+    /// [`click_action`] says for as long as Khairan runs, wherever the notification is by then. Windows tells
+    /// of a click in the notification centre because the installer writes the name used here in the registry
+    /// (`installer-hooks.nsh`): of a name that only a shortcut has, it tells none.
+    pub(super) fn show(app: &AppHandle, title: &str, body: &str, entry: Entry, button: Option<String>) {
+        let (app, title, body) = (app.clone(), title.to_string(), body.to_string());
+        // Another program of Windows draws it: never waited for on the main thread.
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(e) = deliver(&app, &title, &body, entry, button.as_deref()) {
+                tracing::warn!("notification: {e}");
+            }
+        });
+    }
+
+    fn deliver(app: &AppHandle, title: &str, body: &str, entry: Entry, button: Option<&str>) -> Result<()> {
+        let toast = toast(title, body, button)?;
         let handle = app.clone();
-        toast.Activated(&TypedEventHandler::new(move |_: Ref<'_, ToastNotification>, _: Ref<'_, IInspectable>| {
-            let (h, route) = (handle.clone(), route.clone());
-            let _ = handle.run_on_main_thread(move || crate::tray::show_main(&h, route.as_deref()));
+        toast.Activated(&TypedEventHandler::new(move |_: Ref<'_, ToastNotification>, told: Ref<'_, IInspectable>| {
+            let said = told.ok().and_then(|told| told.cast::<ToastActivatedEventArgs>()?.Arguments());
+            match click_action(Some(&entry), said.is_ok_and(|said| said == BUTTON)) {
+                ClickAction::StopListening { notice } => stop_call_end(&handle, notice),
+                ClickAction::Open { route } => {
+                    let h = handle.clone();
+                    let _ = handle.run_on_main_thread(move || crate::tray::show_main(&h, route.as_deref()));
+                }
+            }
             Ok(())
         }))?;
         let name = if tauri::is_dev() { POWERSHELL } else { &app.config().identifier };
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(name))?.Show(&toast)
     }
 
-    /// What Windows draws: the title, and the text under it. Without a sound, as on the other systems.
-    pub(super) fn toast(title: &str, body: &str) -> Result<ToastNotification> {
+    /// What Windows draws: the title, the text under it, and the button. Without a sound, as on the
+    /// other systems.
+    pub(super) fn toast(title: &str, body: &str, button: Option<&str>) -> Result<ToastNotification> {
         let xml = XmlDocument::new()?;
-        xml.LoadXml(h!("<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual><audio silent='true'/></toast>"))?;
+        let actions =
+            if button.is_some() { format!("<actions><action content='' arguments='{BUTTON}'/></actions>") } else { String::new() };
+        xml.LoadXml(&HSTRING::from(format!(
+            "<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual>{actions}<audio silent='true'/></toast>"
+        )))?;
         let texts = xml.GetElementsByTagName(h!("text"))?;
         texts.Item(0)?.SetInnerText(&HSTRING::from(super::for_xml(title)))?;
         texts.Item(1)?.SetInnerText(&HSTRING::from(super::for_xml(body)))?;
+        if let Some(button) = button {
+            let action: XmlElement = xml.GetElementsByTagName(h!("action"))?.Item(0)?.cast()?;
+            action.SetAttribute(h!("content"), &HSTRING::from(button))?;
+        }
         ToastNotification::CreateToastNotification(&xml)
     }
 }
@@ -395,9 +439,27 @@ mod tests {
             [("⏱ Moment marqué (01:09)", ""), ("Compte rendu prêt", "« Comité <A & B> » : \"c’est bon\"\nVoir les décisions")]
         {
             let texts =
-                super::win::toast(title, body).unwrap().Content().unwrap().GetElementsByTagName(::windows::core::h!("text")).unwrap();
+                super::win::toast(title, body, None).unwrap().Content().unwrap().GetElementsByTagName(::windows::core::h!("text")).unwrap();
             assert_eq!([0, 1].map(|i| texts.Item(i).unwrap().InnerText().unwrap().to_string()), [title, body]);
         }
+    }
+
+    /// The notice of a call that has ended has its button, as on macOS, and the others none.
+    #[cfg(windows)]
+    #[test]
+    fn a_notification_of_windows_has_the_button_it_is_given() {
+        use ::windows::{
+            Data::Xml::Dom::XmlElement,
+            core::{Interface, h},
+        };
+        let buttons = |label| {
+            let found = super::win::toast("Titre", "Texte", label).unwrap().Content().unwrap().GetElementsByTagName(h!("action")).unwrap();
+            let button = |i| found.Item(i).unwrap().cast::<XmlElement>().unwrap();
+            let said = |i| [h!("content"), h!("arguments")].map(|name| button(i).GetAttribute(name).unwrap().to_string());
+            (0..found.Length().unwrap()).map(said).collect::<Vec<_>>()
+        };
+        assert_eq!(buttons(Some("Arrêter l’écoute")), [["Arrêter l’écoute", super::win::BUTTON]]);
+        assert!(buttons(None).is_empty());
     }
 
     /// The route a click opens, if the notification has one.

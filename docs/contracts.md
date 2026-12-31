@@ -854,9 +854,9 @@ as it happens, with a line break before and after it:
   and listening is not paused, the core gives **one** notice per call, once the call has stayed
   over for 30 s (a dropped connection or a change of room that comes back within it cancels it):
   a notification « L’appel est terminé. Khairan écoute toujours. » (title; the meeting's title as
-  body) with a « Arrêter l’écoute » button on macOS, and `LiveState.call_ended` until the user
-  stops listening, closes the message (`dismiss_call_end_notice`), the call comes back or the
-  meeting ends. While listening is paused the message is hidden (`call_ended` false) and is shown
+  body) with a « Arrêter l’écoute » button on macOS and Windows, and `LiveState.call_ended` until
+  the user stops listening, closes the message (`dismiss_call_end_notice`), the call comes back or
+  the meeting ends. While listening is paused the message is hidden (`call_ended` false) and is shown
   again on resume if the user did not close it, with no second notice. Turning the setting off
   removes the message; turned on again for the same call, it gives no new notice. The
   notification's button stops listening only while its notice is the current one
