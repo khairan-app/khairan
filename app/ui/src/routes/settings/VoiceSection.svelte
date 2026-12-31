@@ -14,7 +14,8 @@
   import Advanced from './Advanced.svelte';
   import { useAutosave } from './autosave.svelte';
   import { staleVariants } from '../../lib/wake';
-  import { stopPhrase } from '../../lib/listening';
+  import { formatShortcut, stopPhrase } from '../../lib/listening';
+  import { prefs } from '../../lib/prefs.svelte';
   import { t, tk, tn } from '../../lib/i18n.svelte';
   import { roving } from '../../lib/roving';
 
@@ -29,6 +30,7 @@
   const list = new AudioDeviceList();
   const outputs = $derived(list.outputs);
   const outputGone = $derived(isDeviceMissing(settings.voice.feedback_device, outputs));
+  const asideKeys = $derived(prefs.globalShortcuts ? formatShortcut(settings.audio.shortcuts.aside) : '');
 
   const runCheck = debounce(async (word: string, strict: boolean) => {
     try {
@@ -151,7 +153,7 @@
 </SettingsRow>
 
 <SettingsRow label={t('Aparté')}>
-    <p class="muted small">{t('Coupez votre micro dans l’app de visio (Teams, Slack, Zoom…) et maintenez')} <kbd>{settings.audio.shortcuts.aside}</kbd> {t('en parlant : pas besoin de mot d’appel, et vos phrases restent privées. Raccourci modifiable dans « Audio & transcription ».')}</p>
+    <p class="muted small">{t('Coupez votre micro dans l’app de visio (Teams, Slack, Zoom…) et maintenez')} {#if asideKeys}<kbd>{asideKeys}</kbd>{:else}{t('le bouton « Maintenir pour un aparté » de l’écran « En direct »')}{/if} {t('en parlant : pas besoin de mot d’appel, et vos phrases restent privées. Raccourci modifiable dans « Audio & transcription ».')}</p>
 </SettingsRow>
 
 <Advanced paths={['voice.variants', 'voice.verbs']} problem={!!stale.length}>
