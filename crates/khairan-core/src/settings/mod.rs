@@ -13,8 +13,8 @@ pub use agent::{AgentSettings, TierChoice, TierChoices, TierModels, TierTimeouts
 pub(crate) use agent::{valid_effort, valid_model_id};
 pub use audio::{AudioSettings, CallApp};
 pub(crate) use audio::{
-    FINAL_LANGUAGES, FINAL_TRANSCRIPTION_AUTO, complete_linux_bundles, complete_windows_bundles, is_browser_bundle, short_app_name,
-    too_broad_bundle,
+    BROWSER_NAME, FINAL_LANGUAGES, FINAL_TRANSCRIPTION_AUTO, complete_linux_bundles, complete_windows_bundles, is_browser_bundle,
+    short_app_name, too_broad_bundle,
 };
 pub(crate) use locale::system_lang;
 pub use locale::use_system_language;
