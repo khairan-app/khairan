@@ -1460,7 +1460,7 @@ pub fn localize(lang: &str, msg: &str) -> String {
     if lang != "en" {
         return msg.to_string();
     }
-    to_english(msg)
+    to_english(msg).replace(crate::settings::BROWSER_NAME, "Browser (Google Meet…)")
 }
 
 /// What a phone says instead of a message that speaks of the computer it is on, or of the other one: the
@@ -1711,6 +1711,23 @@ pub(crate) mod tests {
             ),
             "asr_failed: The end of the meeting was still being processed at stop: its last sentences may be missing from the transcript."
         );
+    }
+
+    /// A sidecar's message names the apps of the call as the settings do: the browser's name is ours, and in French.
+    #[test]
+    fn the_browser_has_its_english_name_in_a_list_of_apps() {
+        for (apps, in_english) in [
+            ("Navigateur (Google Meet…)", "Browser (Google Meet…)"),
+            ("Microsoft Teams, Zoom, Navigateur (Google Meet…)", "Microsoft Teams, Zoom, Browser (Google Meet…)"),
+            ("Navigateur (Google Meet…), Atlas Visio", "Browser (Google Meet…), Atlas Visio"),
+            ("Zoom, Navigateur (Google Meet…), Atlas Visio", "Zoom, Browser (Google Meet…), Atlas Visio"),
+            // A name that the user chose stays as it is.
+            ("Navigateur de l'équipe", "Navigateur de l'équipe"),
+        ] {
+            let told = format!("Capture du son de {apps} impossible (err -1). Nouvel essai en cours.");
+            assert_eq!(localize("en", &told), format!("Could not capture audio from {in_english} (err -1). Retrying."));
+            assert_eq!(localize("fr", &told), told);
+        }
     }
 
     /// The Windows sidecar's messages (`crates/khairan-audio-windows/src/messages.rs`).

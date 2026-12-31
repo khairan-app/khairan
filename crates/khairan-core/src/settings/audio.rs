@@ -35,6 +35,10 @@ pub(crate) fn default_call_apps() -> Vec<CallApp> {
     }
 }
 
+/// The browser among the watched apps, in the source language: the interface translates it when it shows it, and
+/// `i18n_messages::localize` when a sidecar repeats it in a message.
+pub(crate) const BROWSER_NAME: &str = "Navigateur (Google Meet…)";
+
 /// macOS : préfixes d'identifiant de bundle (auxiliaires compris).
 pub(crate) fn macos_call_apps() -> Vec<CallApp> {
     vec![
@@ -46,7 +50,7 @@ pub(crate) fn macos_call_apps() -> Vec<CallApp> {
         call_app("facetime", "FaceTime", &["com.apple.FaceTime"], true, false),
         call_app(
             "browser",
-            "Navigateur (Google Meet…)",
+            BROWSER_NAME,
             &[
                 "com.google.Chrome",
                 "com.apple.Safari",
@@ -72,7 +76,7 @@ pub(crate) fn linux_call_apps() -> Vec<CallApp> {
         call_app("zoom", "Zoom", LINUX_BUNDLES[2].1, true, false),
         call_app("webex", "Webex", LINUX_BUNDLES[3].1, true, false),
         call_app("discord", "Discord", LINUX_BUNDLES[4].1, true, false),
-        call_app("browser", "Navigateur (Google Meet…)", LINUX_BUNDLES[5].1, false, true),
+        call_app("browser", BROWSER_NAME, LINUX_BUNDLES[5].1, false, true),
     ]
 }
 
@@ -116,7 +120,7 @@ pub(crate) fn windows_call_apps() -> Vec<CallApp> {
         call_app("zoom", "Zoom", WINDOWS_BUNDLES[2].1, true, false),
         call_app("webex", "Webex", WINDOWS_BUNDLES[3].1, true, false),
         call_app("discord", "Discord", WINDOWS_BUNDLES[4].1, true, false),
-        call_app("browser", "Navigateur (Google Meet…)", WINDOWS_BUNDLES[5].1, false, true),
+        call_app("browser", BROWSER_NAME, WINDOWS_BUNDLES[5].1, false, true),
     ]
 }
 
