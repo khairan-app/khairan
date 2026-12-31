@@ -303,9 +303,11 @@ Khairan n'a pas de certificat payant pour Windows, qui ne sait donc pas qui a fa
 - votre navigateur peut demander s'il faut conserver le fichier : conservez-le ;
 - Windows affiche ensuite **Windows a protégé votre ordinateur** : cliquez sur **Informations
   complémentaires**, puis sur **Exécuter quand même** ;
-- le **Contrôle intelligent des applications**, sur certains ordinateurs récents (Sécurité Windows →
-  Contrôle des applications et du navigateur), peut refuser l'installateur sans proposer de
-  continuer. Khairan ne peut pas être installé tant qu'il est activé ;
+- le **Contrôle intelligent des applications**, activé sur certains ordinateurs récents (Sécurité
+  Windows → Contrôle des applications et du navigateur), peut refuser l'installateur, sans bouton pour
+  continuer. Ne le désactivez pas : fermez son message et ouvrez le fichier une seconde fois, ce qui a
+  suffi dans nos essais. S'il refuse encore, passez par le script ci-dessus, qu'il a laissé installer
+  Khairan ;
 - un ordinateur géré par une entreprise peut refuser toute app que son service informatique n'a pas
   approuvée : demandez-lui.
 

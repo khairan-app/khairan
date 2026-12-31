@@ -290,7 +290,9 @@ paid certificate for Windows, so Windows does not know who made the installer:
 - your browser may ask whether to keep the file: keep it;
 - Windows then shows **Windows protected your PC**: click **More info**, then **Run anyway**;
 - **Smart App Control**, on some recent computers (Windows Security → App & browser control), may
-  refuse the installer without offering to go on. Khairan cannot be installed while it is on;
+  refuse the installer, with no button to go on. Do not turn it off: close its message and open the file
+  a second time, which was enough in our trials. If it still refuses, use the script above, which it let
+  install Khairan;
 - a computer managed by a company may refuse any app that its IT department has not approved: ask
   them.
 
