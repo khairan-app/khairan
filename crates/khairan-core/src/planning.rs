@@ -56,6 +56,24 @@ pub(crate) fn checked_events(events: Vec<CalendarEvent>) -> Vec<CalendarEvent> {
     events.into_iter().take(MAX_CALENDAR_EVENTS).filter_map(checked_event).collect()
 }
 
+/// What the sidecar says of each calendar, held to the same bounds: an id it made, a state it may have, a name of one line that
+/// is no address.
+pub(crate) fn checked_sources(sources: Vec<khairan_protocol::CalendarSourceStatus>) -> Vec<khairan_protocol::CalendarSourceStatus> {
+    sources
+        .into_iter()
+        .take(khairan_protocol::calendar_list::MAX_LIST_ENTRIES)
+        .filter(|s| s.id.len() == 16 && s.id.bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter(|s| ["ok", "unreadable", "unreachable", "pending", "refused"].contains(&s.state.as_str()))
+        .map(|mut s| {
+            s.name = s
+                .name
+                .map(|n| crate::inbound::text::single_line(&n, MAX_CALENDAR_NAME_CHARS))
+                .filter(|n| !n.is_empty() && !n.contains("://"));
+            s
+        })
+        .collect()
+}
+
 /// `id` when it can be stored and compared as sent: 1 to [`MAX_EVENT_ID_BYTES`] bytes on a single
 /// line, not only white space.
 fn checked_event_id(id: String) -> Option<String> {

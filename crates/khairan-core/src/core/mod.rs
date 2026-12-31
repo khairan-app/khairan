@@ -192,6 +192,8 @@ pub(crate) struct Inner {
     pub update: Mutex<crate::updates::UpdateStatus>,
     /// Derniers événements du calendrier reçus du sidecar.
     pub calendar_cache: Mutex<Vec<crate::planning::CalendarEvent>>,
+    /// What the sidecar said of each calendar of `calendars.txt` with its last events (`calendar_sources`).
+    pub(crate) calendar_statuses: Mutex<Vec<khairan_protocol::CalendarSourceStatus>>,
     /// Download of the local model in progress or last ended, and how to stop it.
     pub(crate) local_download: Mutex<Option<(crate::local_model::Download, CancellationToken)>>,
     /// Recording import in progress or last ended, and how to cancel it (`recording_import`).
@@ -646,6 +648,7 @@ impl Core {
                 old_app_later: AtomicBool::new(false),
                 update: Mutex::new(update),
                 calendar_cache: Mutex::new(vec![]),
+                calendar_statuses: Mutex::default(),
                 local_download: Mutex::new(None),
                 recording_import: Mutex::new(None),
                 backups: Mutex::new(()),
@@ -890,6 +893,8 @@ impl Core {
         let suggestions = self.inner.db.delete_runtime(projects::DISMISSED_KEY);
         let files = erase_backups_and_logs();
         let voices = self.inner.erase_voices();
+        // Their private addresses are secrets of the user's.
+        let calendars = crate::calendar_sources::erase().context("impossible d'effacer la liste des calendriers");
         let _ = crate::paths::ensure_dirs();
         // Deleted rows stay in the free pages of the database file until they are rewritten.
         let vacuum = self.inner.db.vacuum();
@@ -897,7 +902,7 @@ impl Core {
         self.inner.emit(CoreEvent::MeetingsChanged);
         // The notes outside meetings went too: their lists read again.
         self.inner.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
-        suggestions.and(attachments).and(files).and(voices).and(vacuum)
+        suggestions.and(attachments).and(files).and(voices).and(calendars).and(vacuum)
     }
 
     /// Exécute toutes les tâches en attente (CLI quand l'app ne tourne pas).

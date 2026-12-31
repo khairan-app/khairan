@@ -10,6 +10,7 @@ pub(crate) mod action_check;
 pub mod agents;
 pub mod api;
 pub(crate) mod assist;
+pub mod calendar_sources;
 pub mod context;
 pub mod core;
 pub(crate) mod correlate;

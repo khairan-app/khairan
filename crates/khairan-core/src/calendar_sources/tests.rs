@@ -1,0 +1,149 @@
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::core::CoreOptions;
+
+/// An address that is recognized wherever it ends up.
+const SECRET: &str = "private-7f3a9c1e5b";
+const ADDRESS: &str = "https://calendar.example.org/private-7f3a9c1e5b/basic.ics";
+
+fn core_on(device: DeviceKind) -> Core {
+    crate::paths::ensure_dirs().unwrap();
+    let db = crate::Db::open(&crate::paths::home().join("khairan.db")).unwrap();
+    let core = Core::new(db, CoreOptions { device, ..Default::default() }).unwrap();
+    let mut s = core.settings();
+    s.profile.language = "fr".into();
+    core.save_settings(s).unwrap();
+    core
+}
+
+async fn call(core: &Core, command: &str, args: Value) -> String {
+    match crate::api::dispatch(core, command, args).await {
+        Ok(v) => v.to_string(),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// The files under `dir` that hold the secret.
+fn holding_the_secret(dir: &Path) -> Vec<String> {
+    let mut found = vec![];
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(holding_the_secret(&path));
+        } else if std::fs::read(&path).is_ok_and(|bytes| bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())) {
+            found.push(path.file_name().unwrap().to_string_lossy().into_owned());
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn a_saved_address_is_in_its_list_and_nowhere_else() {
+    let core = core_on(DeviceKind::Computer);
+    let mut answers = vec![call(&core, "add_calendar_source", json!({"source": ADDRESS})).await];
+    for (command, args) in [
+        ("list_calendar_sources", json!({})),
+        ("add_calendar_source", json!({"source": ADDRESS})),
+        ("get_settings", json!({})),
+        ("export_settings", json!({})),
+        ("get_permissions", json!({})),
+        ("upcoming", json!({})),
+        ("list_meetings", json!({})),
+        ("search", json!({"query": SECRET})),
+    ] {
+        answers.push(call(&core, command, args).await);
+    }
+    for answer in &answers {
+        assert!(!answer.contains(SECRET), "{answer}");
+    }
+    assert!(answers[0].contains("calendar.example.org"), "{}", answers[0]);
+    // The database, its backups and the logs: only the list holds it, so no export, synchronization, search, `khairan mcp`
+    // or agent request can.
+    crate::maintenance::daily_backup(&core.inner).unwrap();
+    core.db().vacuum().unwrap();
+    assert_eq!(holding_the_secret(&crate::paths::home()), ["calendars.txt"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(list_file()).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+}
+
+#[tokio::test]
+async fn removing_and_deleting_everything_forget_the_address() {
+    let core = core_on(DeviceKind::Computer);
+    std::fs::write(list_file(), "\u{feff}# mes agendas\n/srv/agendas/team.ics\n").unwrap();
+    let list = core.add_calendar_source(ADDRESS).unwrap();
+    assert_eq!(list.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["file", "address"]);
+    assert_eq!(list[0].label.as_deref(), Some("team.ics"));
+    assert_eq!(list[1].label.as_deref(), Some("calendar.example.org"));
+    let left = core.remove_calendar_source(&list[1].id).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), "# mes agendas\n/srv/agendas/team.ics\n");
+    core.add_calendar_source(ADDRESS).unwrap();
+    core.delete_all_data().unwrap();
+    assert!(!list_file().exists());
+}
+
+#[tokio::test]
+async fn a_refused_entry_is_explained_without_being_repeated() {
+    let core = core_on(DeviceKind::Computer);
+    core.add_calendar_source(ADDRESS).unwrap();
+    let refused = [
+        format!("http://calendar.example.org/{SECRET}"),
+        format!("ftp://calendar.example.org/{SECRET}"),
+        format!("https://camille:{SECRET}@calendar.example.org/a.ics"),
+        format!(r"\\server\{SECRET}\a.ics"),
+        format!("//server/{SECRET}/a.ics"),
+        format!(r"\\?\UNC\server\{SECRET}\a.ics"),
+        format!(r"\\.\{SECRET}"),
+        format!("calendar.example.org/{SECRET}/basic.ics"),
+        format!("webcal://calendar.example.org/{SECRET}/basic.ics"),
+        String::new(),
+    ];
+    for source in &refused {
+        for style in [PathStyle::Windows, PathStyle::Unix] {
+            let error = core.add_calendar_source_as(source, style).unwrap_err().to_string();
+            assert!(!error.contains(SECRET) && !error.contains("server"), "{error}");
+        }
+    }
+    // Refused entries written by hand are listed, to be removed, without what they hold.
+    std::fs::write(list_file(), refused.join("\n")).unwrap();
+    let shown = serde_json::to_string(&listed(&read_list().unwrap(), PathStyle::Windows, &[])).unwrap();
+    assert!(!shown.contains(SECRET), "{shown}");
+}
+
+#[test]
+fn a_path_copied_from_the_file_explorer_is_accepted() {
+    let text = added("", " \"C:\\Users\\camille\\team.ics\" ", PathStyle::Windows).unwrap();
+    assert_eq!(text, "C:\\Users\\camille\\team.ics\n");
+    let full: String = (0..MAX_LIST_ENTRIES).map(|i| format!("https://calendar.example.org/{i}.ics\n")).collect();
+    assert!(added(&full, ADDRESS, PathStyle::Windows).is_err());
+}
+
+#[tokio::test]
+async fn a_list_that_cannot_be_read_is_not_written_over() {
+    let core = core_on(DeviceKind::Computer);
+    let huge = "#".repeat(usize::try_from(MAX_LIST_BYTES).unwrap() + 1);
+    std::fs::write(list_file(), &huge).unwrap();
+    assert!(core.add_calendar_source(ADDRESS).is_err());
+    assert!(core.remove_calendar_source("0000000000000000").is_err());
+    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), huge);
+}
+
+#[tokio::test]
+async fn only_a_computer_manages_its_calendars() {
+    let core = core_on(DeviceKind::Phone);
+    for (command, args) in [
+        ("list_calendar_sources", json!({})),
+        ("add_calendar_source", json!({"source": ADDRESS})),
+        ("remove_calendar_source", json!({"id": "0000000000000000"})),
+    ] {
+        let answer = call(&core, command, args).await;
+        assert!(answer.contains("sur l’ordinateur") || answer.contains("sur l'ordinateur"), "{command}: {answer}");
+    }
+    assert!(!list_file().exists());
+}

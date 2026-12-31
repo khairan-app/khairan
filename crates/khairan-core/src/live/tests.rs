@@ -1644,7 +1644,7 @@ async fn unanswered_calendar_request_does_not_block_the_next_ones() {
     session.expire_calendar_request(Instant::now() + crate::planning::CALENDAR_TIMEOUT);
     assert!(lost_answer.await.unwrap().is_err());
     let event = crate::planning::CalendarEvent { title: "Synthetic sync".into(), ..Default::default() };
-    session.on_event(SidecarEvent::Calendar { events: vec![event] }).await;
+    session.on_event(SidecarEvent::Calendar { events: vec![event], sources: vec![] }).await;
     assert_eq!(titles(next_answer.await.unwrap()), ["Synthetic sync"]);
     if let Some(sc) = session.sidecar.take() {
         sc.shutdown().await;
