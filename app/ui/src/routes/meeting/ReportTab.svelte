@@ -526,6 +526,8 @@
       <TranslationBar meetingId={m.id} {translation} translations={detail.translations} {readOnly} {reload} />
     {/if}
 
+    {#if awaited}<AwaitedText meetingId={m.id} text={awaited} partial told />{/if}
+
     {#if report.correlation_stale && !busy}
       <div class="quota row" role="status" data-correlation-stale>
         <Icon name="warn" size={15} />
@@ -744,7 +746,7 @@
     <div class="empty">
       <Icon name="note" size={24} stroke={1.5} />
       {#if awaited}
-        <AwaitedText meetingId={m.id} text={awaited} />
+        <AwaitedText meetingId={m.id} text={awaited} told />
         {#if busy === 'regenerate'}<p>{t('Le compte rendu sera rédigé ensuite.')}</p>{/if}
       {:else if m.confidential && !capabilities.confidential_summary}
         <h3>{t('Réunion confidentielle')}</h3>

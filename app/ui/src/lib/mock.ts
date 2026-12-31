@@ -6016,14 +6016,16 @@ export function createMockBackend(world?: MockWorld): Backend {
       asksUnderWay.get(id)?.forEach(clearTimeout);
       tellAsked(id, state);
     },
-    /** Test helper: the recorder of the phone is there (`live`), and the text of this meeting stands so (`here`). */
-    recorder(o: { live?: Partial<LiveState>; here?: RecordedHere & { id: string; status: Meeting['status'] } }): void {
+    /** Test helper: the recorder of the phone is there (`live`), and the text of this meeting stands so (`here`), with no more
+     *  than its first `sentences`. */
+    recorder(o: { live?: Partial<LiveState>; here?: RecordedHere & { id: string; status: Meeting['status']; sentences?: number } }): void {
       clearTimeout(writingHere);
       if (o.here) {
-        const { id, status, ...here } = o.here;
+        const { id, status, sentences, ...here } = o.here;
         const store = meetings.find((x) => x.meeting.id === id)!;
         recordedHere.set(id, here);
         store.meeting.status = status;
+        if (store.segments.splice(sentences ?? Infinity).length) emit('steno://transcript', { meeting_id: id });
         // As the core: everyone has the same name until the voices are told apart.
         if (here.no_voices) for (const s of store.segments) s.speaker = 'Salle';
       }

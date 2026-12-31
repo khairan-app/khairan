@@ -235,6 +235,32 @@ final class FileTranscriberTests: XCTestCase {
         }
         XCTAssertEqual(sentences, 1)
     }
+
+    /// The recording of a meeting is deleted once its text is written: a model that refuses all of it is no silence.
+    func testAFileOfWhichNoSentenceCouldBeTranscribedHasFailed() async throws {
+        struct Refusal: Error, CustomStringConvertible { let description = "mémoire insuffisante" }
+        func sentences(_ recognize: @escaping ([Float]) async throws -> String) async throws -> Int {
+            try await FileTranscriber.transcribe(
+                source: InMemoryClipSource(samples: bursts(3)), vad: EnergyVAD(), language: "fr",
+                corrector: VocabularyCorrector(vocabulary: []), cancel: CancelFlag(),
+                recognize: recognize, progress: { _ in }, emit: { _, _, _ in })
+        }
+        do {
+            _ = try await sentences { _ in throw Refusal() }
+            XCTFail("taken for a silence")
+        } catch let error as FileImportError {
+            XCTAssertEqual(error, .failed("mémoire insuffisante"))
+        }
+        var heard = 0
+        let others = try await sentences { _ in
+            heard += 1
+            if heard == 1 { throw Refusal() }
+            return "Une phrase."
+        }
+        XCTAssertEqual(others, 2, "one sentence refused does not end the file")
+        let noise = try await sentences { _ in "" }
+        XCTAssertEqual(noise, 0, "only noise")
+    }
 }
 
 // MARK: - Controller
@@ -263,7 +289,14 @@ private final class NoiseThenVoice: SpeechRecognizer {
 
 private final class FileBackend: SpeechBackend {
     let asrName = "fake"
-    func loadRecognizer() async throws -> SpeechRecognizer { NoiseThenVoice() }
+    /// The live model is still being downloaded.
+    var modelComing = false
+    let modelAsked = XCTestExpectation(description: "the live model is asked for")
+    func loadRecognizer() async throws -> SpeechRecognizer {
+        modelAsked.fulfill()
+        if modelComing { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        return NoiseThenVoice()
+    }
     func loadVADFactory() async throws -> () -> VoiceActivityDetector { throw SpeechModelError.unavailable("energy VAD in tests") }
     func loadDiarizer() async throws -> SpeakerDiarizer { TwoVoices() }
     func loadFinalRecognizer(language: String) async throws -> FinalRecognizer { FixedFinal() }
@@ -306,8 +339,8 @@ final class ControllerFileTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    private func controller(_ lines: Lines) -> Controller {
-        Controller(output: lines.output, backend: FileBackend(),
+    private func controller(_ lines: Lines, backend: FileBackend = FileBackend()) -> Controller {
+        Controller(output: lines.output, backend: backend,
                    microphone: MicrophoneAuthorization(status: { .denied }, request: { .denied }))
     }
 
@@ -375,6 +408,20 @@ final class ControllerFileTests: XCTestCase {
         let reply = await lines.wait(for: "error")
         let error = try XCTUnwrap(reply)
         XCTAssertEqual(error["code"] as? String, "file_cancelled")
+    }
+
+    /// The download of the model may take minutes, and goes on for the others.
+    func testAFileCancelledDuringTheDownloadOfItsModelIsLeftAtOnce() async throws {
+        let lines = Lines()
+        let backend = FileBackend()
+        backend.modelComing = true
+        let c = controller(lines, backend: backend)
+        let file = try m4a(bursts(2))
+        await c.handle(.transcribeFile(FileTranscriptionRequest(requestId: "import-5", file: file.path, audioDir: dir.path, language: "fr", live: true)))
+        await fulfillment(of: [backend.modelAsked], timeout: 10)
+        await c.handle(.cancelFile(requestId: "import-5"))
+        let reply = await lines.wait(for: "error")
+        XCTAssertEqual(reply?["code"] as? String, "file_cancelled")
     }
 
     func testTheCommandIsCheckedBeforeAnythingRuns() {

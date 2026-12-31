@@ -16,7 +16,8 @@ pub const FRAME: usize = 512;
 
 /// Cuts the decoded audio into sentences and transcribes them. `probability` is the voice
 /// detection, `recognize` the transcription, `progress(seconds)` follows the reading and
-/// `emit(t0, t1, text)` gets each kept sentence. Returns the number of sentences sent.
+/// `emit(t0, t1, text)` gets each kept sentence. Returns the number of sentences sent. One sentence that the model fails on
+/// does not end the file, but a file of which it gave nothing has failed: nobody would know that something was said in it.
 #[expect(clippy::too_many_arguments, reason = "the steps are passed in so tests can replace the models")]
 pub fn transcribe<S: ClipSource>(
     source: &mut S,
@@ -31,6 +32,7 @@ pub fn transcribe<S: ClipSource>(
     let mut segmenter = UtteranceSegmenter::new(SegmenterConfig::default());
     let length = source.length();
     let mut sent = 0;
+    let mut refused = None;
     let mut frame: Vec<f32> = Vec::with_capacity(FRAME);
     let mut position = 0;
     let mut handle = |u: crate::segmenter::Utterance, sent: &mut usize| -> Result<(), FileError> {
@@ -39,6 +41,7 @@ pub fn transcribe<S: ClipSource>(
             Ok(t) => t,
             Err(e) => {
                 crate::log::warn(&format!("file sentence at {:.1} s not transcribed: {e:#}", u.t0()));
+                refused = Some(e);
                 return Ok(());
             }
         };
@@ -81,7 +84,10 @@ pub fn transcribe<S: ClipSource>(
     if let Some(u) = segmenter.flush() {
         handle(u, &mut sent)?;
     }
-    Ok(sent)
+    match refused {
+        Some(e) if sent == 0 => Err(FileError::Failed(format!("{e:#}"))),
+        _ => Ok(sent),
+    }
 }
 
 /// Sends at most one progress event per second and stage (the last one always goes).
@@ -431,6 +437,25 @@ mod tests {
         .unwrap();
         assert_eq!(count, 1);
         assert_eq!(texts, vec!["On garde celle-ci."]);
+    }
+
+    /// The recording of a meeting is deleted once its text is written: a model that refuses all of it is no silence.
+    #[test]
+    fn a_file_of_which_no_sentence_could_be_transcribed_has_failed() {
+        let ends = |recognize: &mut dyn FnMut(&[f32]) -> anyhow::Result<String>| {
+            transcribe(
+                &mut Memory(bursts(3, 2.0, 1.5, 16_000)),
+                &mut energy(),
+                "fr",
+                &crate::filters::VocabularyCorrector::new(&[]),
+                &Cancel::default(),
+                recognize,
+                &mut |_| {},
+                &mut |_, _, _| {},
+            )
+        };
+        assert_eq!(ends(&mut |_| Err(anyhow::anyhow!("mémoire insuffisante"))), Err(FileError::Failed("mémoire insuffisante".into())));
+        assert_eq!(ends(&mut |_| Ok(String::new())), Ok(0), "only noise");
     }
 
     /// A 3-hour file is read by 30 s excerpts only, and a sentence holds its own samples only.

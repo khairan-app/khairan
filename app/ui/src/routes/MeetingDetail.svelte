@@ -680,6 +680,7 @@
         sourceIds={router.route.query.sources}
         at={router.route.query.at}
         focusHeading={transcriptOpening.byPage}
+        covers={docCovered}
         bind:expanded
         onclose={closePanel}
         reload={load}

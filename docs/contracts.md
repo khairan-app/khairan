@@ -961,8 +961,8 @@ downloading it: never during a meeting, and `cancel_file` as soon as one starts.
   `diarize`: tell the speakers apart (default `false`). `live`: with the live transcription model
   instead of the end-of-meeting one (default `false`, left out then). What that model writes on noise
   is then left out, as while listening.
-- The file is read once the capture that may still write it has stopped. A model that is not there is
-  downloaded first, for as long as it takes: `cancel_file` does not wait for its end.
+- The file is read once the capture that may still write it has stopped. The live model, when it is not
+  there, is downloaded first, for as long as it takes: `cancel_file` does not wait for its end.
 - Processing: the file's first audio track is decoded into `decoded.wav` (stage `decode`), then
   read 30 s at a time through voice detection and the segmenter, as live audio is, and each
   sentence is transcribed (stage `transcribe`): memory holds one excerpt and one sentence whatever
@@ -981,10 +981,10 @@ downloading it: never during a meeting, and `cancel_file` as soon as one starts.
   the sidecar cannot decode), `file_damaged` (unreadable, cut or corrupt), `file_protected` (DRM),
   `file_empty` (no audio track, or less than half a second of sound), `file_no_model` (the
   transcription model is not there and could not be downloaded: the same file may be asked for
-  later), `file_failed` (anything else:
-  file missing, disk full; also a `transcribe_file` while another one runs: one
-  at a time), `file_cancelled` (after `cancel_file`, and as the answer to a `cancel_file` whose
-  request is not running). A request refused as a whole (`bad_command`) ends the import too.
+  later), `file_failed` (anything else: file missing, disk full, a model that failed on every
+  sentence; also a `transcribe_file` while another one runs: one at a time), `file_cancelled` (after
+  `cancel_file`, and as the answer to a `cancel_file` whose request is not running). One sentence that
+  the model fails on is only left out. A request refused as a whole (`bad_command`) ends the import too.
 - `cancel_file`: stops the request at the next sentence or decoding block; the sidecar removes
   `decoded.wav` and answers `file_cancelled`. The core waits 10 s at most for it, then stops the
   process.

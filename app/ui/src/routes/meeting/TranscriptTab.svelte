@@ -33,8 +33,9 @@
   // at or after it, or the top when there is none.
   // `sourceIds`: the sentences a decision or an action comes from (`?sources=3,4`, from the Summary
   // tab), highlighted while the address names them.
-  // `awaited`: the text of the meeting is still to be written from its recording.
-  let { detail, awaited = null, focusId, sourceIds, at, reload = async () => {} }: { detail: MeetingDetail; awaited?: RecordedHere | null; focusId?: string; sourceIds?: string; at?: string; reload?: () => Promise<void> } = $props();
+  // `awaited`: the text of the meeting is still to be written from its recording. `alone`: the summary, which says so too, is
+  // out of reach.
+  let { detail, awaited = null, alone = false, focusId, sourceIds, at, reload = async () => {} }: { detail: MeetingDetail; awaited?: RecordedHere | null; alone?: boolean; focusId?: string; sourceIds?: string; at?: string; reload?: () => Promise<void> } = $props();
   const sources = $derived(new Set((sourceIds ?? '').split(',').map((x) => x.trim()).filter(Boolean)));
   const m = $derived(detail.meeting);
   const readOnly = isReadOnly();
@@ -650,8 +651,10 @@
   {:else if !visible.length}
     <div class="empty">
       <Icon name="wave" size={22} stroke={1.5} />
-      {#if awaited}<AwaitedText {meetingId} text={awaited} />{:else}<p>{t('Aucune phrase transcrite.')}</p>{/if}
+      {#if awaited}<AwaitedText {meetingId} text={awaited} told={alone} />{:else}<p>{t('Aucune phrase transcrite.')}</p>{/if}
     </div>
+  {:else if awaited}
+    <AwaitedText {meetingId} text={awaited} partial told={alone} />
   {/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape leaves the selection from any checkbox of the list) -->

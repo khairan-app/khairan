@@ -16,6 +16,7 @@
     at,
     expanded = $bindable(false),
     focusHeading = false,
+    covers = false,
     onclose,
     reload,
   }: {
@@ -30,6 +31,8 @@
     expanded?: boolean;
     /** Opened by the toggle: the focus goes to the panel's heading. */
     focusHeading?: boolean;
+    /** The document is under the panel, out of reach. */
+    covers?: boolean;
     onclose: () => void;
     reload: () => Promise<void>;
   } = $props();
@@ -115,7 +118,7 @@
     <button class="btn ghost icon sm" aria-label={t('Fermer la transcription')} title={t('Fermer la transcription')} onclick={onclose}><Icon name="x" size={15} /></button>
   </div>
   <div class="pbody scroll" bind:this={body}>
-    <TranscriptTab {detail} {awaited} {focusId} {sourceIds} {at} {reload} />
+    <TranscriptTab {detail} {awaited} alone={covers} {focusId} {sourceIds} {at} {reload} />
   </div>
 </aside>
 

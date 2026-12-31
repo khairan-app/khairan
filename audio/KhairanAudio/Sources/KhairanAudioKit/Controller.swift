@@ -833,7 +833,7 @@ actor Controller {
             Log.info("file decoded: \(String(format: "%.1f", duration)) s of audio in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
             try cancel.check()
 
-            let recognize = try await fileRecognizer(language: request.language, live: request.live)
+            let recognize = try await fileRecognizer(language: request.language, live: request.live, cancel: cancel)
             let source: AudioClipSource
             do {
                 source = try WavClipReader(wav)
@@ -879,9 +879,9 @@ actor Controller {
     }
 
     /// The model that transcribes a file: the end-of-meeting one in `language`, else (a language it
-    /// does not know), or when `live`, the live one with `language` as its hint. When `live`, what
-    /// this model writes on noise is left out, as while listening.
-    private func fileRecognizer(language: String, live: Bool) async throws -> ([Float]) async throws -> String {
+    /// does not know), or when `live`, the live one with `language` as its hint, which may have to be
+    /// downloaded first. When `live`, what this model writes on noise is left out, as while listening.
+    private func fileRecognizer(language: String, live: Bool, cancel: CancelFlag) async throws -> ([Float]) async throws -> String {
         if !live {
             do {
                 let final = try await models.finalRecognizer(language: language, captureRunning: session != nil)
@@ -890,7 +890,8 @@ actor Controller {
                 Log.warn("file transcription: end-of-meeting model unavailable for \(language) (\(error)): live model used")
             }
         }
-        guard let recognizer = await models.recognizer() else {
+        let models = self.models
+        guard let recognizer = try await cancel.waitFor({ await models.recognizer() }) else {
             throw FileImportError.noModel
         }
         return { samples in
