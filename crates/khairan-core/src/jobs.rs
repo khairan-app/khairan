@@ -496,6 +496,11 @@ pub(crate) async fn execute(inner: &Arc<Inner>, job: Job) {
     tracing::info!("tâche {id} ({kind}) démarrée");
     // A job handed to another agent (its quota) runs with it.
     let res = crate::quota::with_job_agent(&job, run(inner, &job)).await;
+    if res.as_ref().is_err_and(|e| e.is::<Ending>()) {
+        // Still `running`, as the jobs that the end of Khairan stops: `recover_jobs` puts it back at the next start.
+        tracing::info!("job {id} ({kind}) starts again at the next start: Khairan is ending");
+        return;
+    }
     if let Err(e) = &res
         && reads_recording(inner, &job)
         && let Some((seconds, failed)) = text_waits(&job, e)
@@ -1296,7 +1301,9 @@ async fn run_diarize(inner: &Arc<Inner>, job: &Job) -> Result<()> {
         inner.db.text_goes_on(&mid)?;
         // The meeting page may still say why the last try failed.
         inner.emit(CoreEvent::MeetingsChanged);
-        crate::live::write_from_recording(inner, &mid, &superseded).await?;
+        if let Err(e) = crate::live::write_from_recording(inner, &mid, &superseded).await {
+            return Err(if is_ending(inner, &e, &superseded).await { Ending.into() } else { e });
+        }
         let Some(m) = inner.db.get_meeting(&mid)? else { return Ok(()) };
         // Confidential: its text, and nothing more without the local AI (D-001).
         if m.confidential && !inner.confidential_local_summary() {
@@ -1310,12 +1317,18 @@ async fn run_diarize(inner: &Arc<Inner>, job: &Job) -> Result<()> {
     match crate::live::retranscribe(inner, &mid, &superseded).await {
         Ok(n) if n > 0 => tracing::info!("réunion {mid} : {n} phrases retranscrites"),
         Ok(_) => {}
+        Err(e) if is_ending(inner, &e, &superseded).await => return Err(Ending.into()),
         Err(e) => tracing::warn!("retranscription impossible ({e:#}) : on garde la transcription du direct"),
     }
     if superseded.is_cancelled() {
         return Ok(());
     }
     let res = crate::live::diarize(inner, &mid, &superseded).await;
+    // Looked at first: the meeting may be listened to again, or deleted, meanwhile.
+    let ending = match &res {
+        Ok(()) => false,
+        Err(e) => is_ending(inner, e, &superseded).await,
+    };
     if superseded.is_cancelled() {
         return Ok(());
     }
@@ -1324,11 +1337,42 @@ async fn run_diarize(inner: &Arc<Inner>, job: &Job) -> Result<()> {
         tracing::info!("réunion {mid} supprimée pendant la diarisation : compte rendu abandonné");
         return Ok(());
     }
+    if ending {
+        return Err(Ending.into());
+    }
     if let Err(e) = &res {
         tracing::warn!("diarisation impossible ({e:#}) : on garde « Eux »");
     }
     // Le compte rendu suit toujours, diarisation réussie ou non.
     queue_report(inner, &mid, job)
+}
+
+/// Khairan is ending, and the sidecar with it: what it was reading in a recording is not given up, but done at the next start.
+#[derive(Debug)]
+struct Ending;
+
+impl std::fmt::Display for Ending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Khairan is ending")
+    }
+}
+
+impl std::error::Error for Ending {}
+
+/// How long after the sidecar left Khairan may be told that it ends too: Windows ends them in any order as the computer shuts down.
+const TOLD_LATER: Duration = Duration::from_secs(5);
+
+/// Whether what the sidecar did not do, for the reason `failed`, is because Khairan is ending. Nothing more to wait for once the
+/// meeting is listened to again (`superseded`).
+async fn is_ending(inner: &Inner, failed: &anyhow::Error, superseded: &CancellationToken) -> bool {
+    if failed.is::<crate::live::SidecarGone>() {
+        tokio::select! {
+            () = inner.shutdown.cancelled() => {}
+            () = superseded.cancelled() => {}
+            () = tokio::time::sleep(TOLD_LATER) => {}
+        }
+    }
+    inner.shutdown.is_cancelled()
 }
 
 /// Key of a diarization's payload: the window after the stop left this meeting's summary on
@@ -1463,6 +1507,26 @@ mod tests {
 
     fn status(core: &Core, id: i64) -> String {
         core.db().get_job(id).unwrap().unwrap().status
+    }
+
+    /// A sidecar that leaves in the middle of its work is a failure, unless Khairan is told a moment later that it ends too.
+    #[tokio::test(start_paused = true)]
+    async fn only_the_end_of_khairan_excuses_a_sidecar_that_left() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (gone, refused) = (anyhow::Error::from(crate::live::SidecarGone), anyhow::anyhow!("une seule voix"));
+        let (goes_on, again) = (CancellationToken::new(), CancellationToken::new());
+        again.cancel();
+        let start = tokio::time::Instant::now();
+        assert!(!is_ending(&core.inner, &refused, &goes_on).await);
+        assert!(!is_ending(&core.inner, &gone, &again).await, "its meeting is listened to again");
+        assert_eq!(start.elapsed(), Duration::ZERO, "nothing to wait for");
+        assert!(!is_ending(&core.inner, &gone, &goes_on).await);
+        let told = async {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            core.inner.shutdown.cancel();
+        };
+        assert!(tokio::join!(is_ending(&core.inner, &gone, &goes_on), told).0);
+        assert!(is_ending(&core.inner, &refused, &goes_on).await, "whatever it says");
     }
 
     /// Two meetings ending close together: the runner starts one diarization and leaves the

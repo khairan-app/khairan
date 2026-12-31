@@ -31,7 +31,7 @@ mod tests;
 
 pub use crate::sidecar::{InAppRecorder, RecorderChannels};
 pub(crate) use from_recording::{NoModel, write_from_recording};
-pub(crate) use post_meeting::{diarize, retranscribe, voice_at};
+pub(crate) use post_meeting::{SidecarGone, diarize, retranscribe, voice_at};
 pub(crate) use recorder::transcribe_rest;
 
 /// What a diarization answers: its turns, and the voiceprints asked for.
