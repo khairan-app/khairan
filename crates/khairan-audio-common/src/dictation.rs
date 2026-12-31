@@ -269,6 +269,10 @@ pub fn run(
         if samples.is_empty() {
             return Ok(String::new());
         }
+        if let Some(message) = crate::jobs::dictation_model_notice(&models::models_dir(), session_active.load(Ordering::SeqCst)) {
+            log::info(&format!("dictation {id}: live transcription model missing, waiting for its download"));
+            log::send(&Outgoing::Error { code: ErrorCode::ModelMissing, message, recoverable: true });
+        }
         let recognizer =
             models.recognizer().map_err(|(msg, _)| DictationAbort::Failed(format!("Modèle de transcription indisponible : {msg}")))?;
         models::fetch_vad_model();

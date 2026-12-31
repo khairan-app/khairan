@@ -655,7 +655,7 @@ impl Controller {
                 std::thread::sleep(dur);
                 let samples = weak.upgrade().map(|s| s.collector_take(id)).unwrap_or_default();
                 // During a session, the session's own retry policy applies.
-                jobs::finish_wake_test(models.recognizer(), samples);
+                jobs::finish_wake_test(&models, &samples);
             });
             return;
         }
@@ -668,6 +668,8 @@ impl Controller {
                 .open(RecordSource::Source(device), Box::new(move |s| b.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(&s)))
             {
                 Ok((id, _)) => {
+                    // Loaded while the user speaks. A microphone that does not open loads nothing.
+                    models.prepare_wake_test();
                     std::thread::sleep(dur);
                     pulse.close(id);
                 }
@@ -681,7 +683,7 @@ impl Controller {
                 }
             }
             let samples = std::mem::take(&mut *buf.lock().unwrap_or_else(|e| e.into_inner()));
-            jobs::finish_wake_test(models.recognizer_for_wake_test(), samples);
+            jobs::finish_wake_test(&models, &samples);
             // A test from Settings outside any capture: like the end of a capture, the idle
             // sidecar does not keep the model in memory (a capture started meanwhile keeps it).
             jobs::unload_if_idle(&models, &active);

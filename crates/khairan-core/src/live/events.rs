@@ -61,10 +61,7 @@ impl Session {
                 if let Err(e) = self.on_segment(segment) {
                     tracing::error!("segment non enregistré : {e:#}");
                 }
-                // A sentence means the live model is ready: its download notice is over.
-                if self.model_notice.take().is_some() {
-                    self.show_notice();
-                }
+                self.live_model_is_ready();
                 // Listening may start before the call: the others are heard now.
                 if channel == "them" {
                     self.tell_of_the_others(None);
@@ -179,14 +176,18 @@ impl Session {
                 if code == "model_missing" {
                     // The live model is being downloaded (first use): a notice, not an error, shown
                     // without its code until the first sentence (issue #327), or until the download fails.
-                    self.model_notice = recoverable.then(|| message.clone());
+                    // Without a meeting, a dictation waits for it: the notification is enough.
+                    self.model_notice = (recoverable && self.meeting.is_some()).then(|| message.clone());
+                    if let Some(d) = self.dictation.as_mut() {
+                        d.waits_for_model = recoverable;
+                    }
                     self.show_notice();
                 }
                 if code == "model_missing" && recoverable {
                     self.inner.emit(CoreEvent::Notify {
                         title: self.inner.tr("⏳ Préparation de la transcription", "⏳ Preparing transcription"),
                         body: crate::i18n_messages::localize(self.inner.lang(), &message),
-                        route: Some("/live".into()),
+                        route: self.meeting.is_some().then(|| "/live".into()),
                     });
                     return;
                 }
@@ -390,6 +391,13 @@ impl Session {
                 s.last_error = None;
             }
         });
+    }
+
+    /// A sentence of the meeting or a dictation was written: the notice of the live model's download is over.
+    pub(super) fn live_model_is_ready(&mut self) {
+        if self.model_notice.take().is_some() {
+            self.show_notice();
+        }
     }
 
     /// What the user reads of a capture that did not fail: first that the live model is not there yet, since nobody is
