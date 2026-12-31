@@ -722,6 +722,10 @@ static TABLE: &[(&str, &str)] = &[
     // Windows installer (updates/windows.rs, issue #971).
     ("Khairan {} est prêt : redémarrez Khairan pour l'installer.", "Khairan {} is ready: restart Khairan to install it."),
     (
+        "Khairan {} n'a pas pu être installé, et la version {} est toujours là. Réessayez ; si cela recommence, téléchargez la nouvelle version avec votre navigateur.",
+        "Khairan {} could not be installed, and version {} is still there. Try again; if it happens again, download the new version with your browser.",
+    ),
+    (
         "mise à jour depuis les sources impossible sous Windows : installez la version précompilée",
         "updating from source is not possible on Windows: install the prebuilt version",
     ),

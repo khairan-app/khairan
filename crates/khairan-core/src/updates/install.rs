@@ -82,17 +82,18 @@ pub(crate) async fn install(inner: Arc<Inner>, prebuilt: bool) -> Result<()> {
     inner.emit(CoreEvent::Update(inner.update_status()));
     let tag = format!("v{version}");
     let v = version.clone();
-    let log_path = log.clone();
     let i = inner.clone();
     let res = tokio::task::spawn_blocking(move || {
         // Bounded log: above the limit, the previous updates' log becomes `update.log.1`.
         if let Err(e) = crate::paths::rotate_log(&log, crate::paths::LOG_ROTATE_BYTES) {
             tracing::warn!("update log rotation failed: {e}");
         }
-        match method {
+        let earlier = std::fs::metadata(&log).map_or(0, |m| m.len());
+        let done = match method {
             Method::Source(dir) => run_install(&dir, &tag, &log),
             Method::Prebuilt => run_prebuilt(&v, &log),
-        }
+        };
+        done.map_err(|e| (why_it_failed(&log, earlier, &e), e))
     })
     .await
     .context("installation interrompue")?;
@@ -122,17 +123,23 @@ pub(crate) async fn install(inner: Arc<Inner>, prebuilt: bool) -> Result<()> {
             i.emit(CoreEvent::Notify { title, body, route: Some("/settings?section=updates".into()) });
             Ok(())
         }
-        Err(e) => {
-            // A known cause (missing tool, network, disk…) gets a message saying what to do.
-            let explained = std::fs::read_to_string(&log_path).ok().and_then(|l| explain_failure(&l, &log_path));
-            let msg = explained.unwrap_or_else(|| format!("Installation en échec : {e:#}"));
+        Err((why, e)) => {
             i.set_update(|u| {
                 u.state = "error".into();
-                u.message = Some(msg);
+                u.message = Some(why);
             });
             Err(e)
         }
     }
+}
+
+/// What the user reads of the install that failed with `e`. A known cause (missing tool, network, disk…) gets a message saying
+/// what to do. It is looked for in what this install wrote in `log`, after its first `earlier` bytes: on a full disk, that may be
+/// nothing, and what stopped an earlier install would be told instead.
+pub(super) fn why_it_failed(log: &Path, earlier: u64, e: &anyhow::Error) -> String {
+    let written = std::fs::read(log).unwrap_or_default();
+    let of_this_one = usize::try_from(earlier).ok().and_then(|from| written.get(from..)).unwrap_or_default();
+    explain_failure(&String::from_utf8_lossy(of_this_one), log).unwrap_or_else(|| format!("Installation en échec : {e:#}"))
 }
 
 /// Amène les sources sur le tag, puis `make install` ; tout est journalisé dans `log`.

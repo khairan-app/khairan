@@ -432,16 +432,39 @@ fn auto_install_due(st: &UpdateStatus) -> bool {
 
 /// Removes the installers that past updates left in the data folder (only Windows has any): of no use once they ran, or
 /// once the app that downloaded one has ended without starting it. Not while this process has an update of its own, nor
-/// while another Khairan is the one that runs: what waits is known to its process alone.
-fn remove_past_installers(inner: &Inner) {
+/// while another Khairan is the one that runs: what waits is known to its process alone. Returns the version that was to be
+/// installed and was not.
+fn remove_past_installers(inner: &Inner) -> Option<String> {
     // Kept locked: an install asked for meanwhile starts once this is done, and finds its folder free.
     let update = inner.update.lock().unwrap_or_else(|e| e.into_inner());
     if kept_by_check(&update.state) || !inner.owns_heartbeat.load(Ordering::SeqCst) {
-        return;
+        return None;
     }
+    let not_installed = windows::not_installed();
     if let Err(e) = windows::remove_installers() {
         tracing::warn!("installers of past updates not removed, tried again at the next check: {e}");
+        // One that still runs keeps its file.
+        return None;
     }
+    not_installed
+}
+
+/// Says that the update to `version`, tried when Khairan last closed, did not go through, unless another one is under way.
+fn tell_not_installed(inner: &Inner, version: &str) {
+    if kept_by_check(&inner.update_status().state) {
+        return;
+    }
+    tracing::warn!("{version} was not installed");
+    inner.set_update(|u| {
+        u.state = "error".into();
+        u.message = Some(format!("Khairan {version} n'a pas pu être installé, et la version {CURRENT} est toujours là. Réessayez ; si cela recommence, téléchargez la nouvelle version avec votre navigateur."));
+    });
+    let (title, body) = if inner.lang() == "en" {
+        (format!("Khairan {version} could not be installed"), format!("Version {CURRENT} is still there. Click to try again."))
+    } else {
+        (format!("Khairan {version} n'a pas pu être installé"), format!("La version {CURRENT} est toujours là. Cliquez pour réessayer."))
+    };
+    inner.emit(CoreEvent::Notify { title, body, route: Some("/settings?section=updates".into()) });
 }
 
 /// Vérification au démarrage puis toutes les 6 h ; installation automatique si demandée,
@@ -454,11 +477,15 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
             _ = inner.shutdown.cancelled() => return,
         }
         loop {
-            remove_past_installers(&inner);
+            let not_installed = remove_past_installers(&inner);
             let s = inner.settings().updates;
-            if s.check
-                && let Ok(st) = check(&inner).await
-            {
+            let checked = s.check && check(&inner).await.is_ok();
+            // After the check, which would take its message away.
+            if let Some(version) = not_installed {
+                tell_not_installed(&inner, &version);
+            }
+            if checked {
+                let st = inner.update_status();
                 let idle = match inner.db.live_meeting() {
                     Ok(live) => live.is_none(),
                     Err(e) => {

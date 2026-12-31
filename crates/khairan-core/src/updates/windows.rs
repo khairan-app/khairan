@@ -12,8 +12,9 @@
 //! Only then is the installer kept, in Khairan's own data folder, as the *staged* update. It runs
 //! (`/S`, silent; `/R` also starts the new version) when the user quits or restarts Khairan: the
 //! NSIS installer cannot replace the files of a running app. Its hash is checked again just
-//! before it starts. The version that it installed removes it. The installer carries no Authenticode signature (`docs/decisions.md`,
-//! D-005): nothing here checks one, and nothing skips the checks above.
+//! before it starts. The version that it installed removes it; the old one, still there, says that the update did not go through
+//! ([`not_installed`]). The installer carries no Authenticode signature (`docs/decisions.md`, D-005): nothing here checks one, and
+//! nothing skips the checks above.
 
 use super::*;
 use sha2::{Digest, Sha256};
@@ -266,14 +267,33 @@ fn room_for(staged: &Mutex<Option<Staged>>, free: Option<u64>) -> Result<()> {
     check_room(free)
 }
 
+/// File left beside an installer that is about to start.
+pub(super) const TRIED: &str = "tried";
+
+/// The version that was to be installed when Khairan last closed, when it was not: this one, older, still runs.
+pub(super) fn not_installed() -> Option<String> {
+    let kept = std::fs::read_dir(staging_root()).ok()?.flatten();
+    let tried = kept.filter(|folder| folder.path().join(TRIED).exists());
+    tried.filter_map(|folder| folder.file_name().into_string().ok()).find(|version| valid_version(version) && newer(version, CURRENT))
+}
+
 /// Starts the staged installer, if any, detached from this process, which is about to exit.
 /// `relaunch`: the installer starts the new version once done ("Restart"). Returns whether an
 /// installer was started. Called once the core has wound down.
 pub(crate) fn launch_staged(relaunch: bool) -> Result<bool> {
-    let Some(s) = take_checked(&STAGED)? else { return Ok(false) };
+    launch(&STAGED, relaunch, room)
+}
+
+/// [`launch_staged`], on a disk with that many bytes `free`.
+fn launch(staged: &Mutex<Option<Staged>>, relaunch: bool, free: impl FnOnce() -> Option<u64>) -> Result<bool> {
+    let tried = staged.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.path.with_file_name(TRIED));
+    if let Some(Err(e)) = tried.map(|file| std::fs::write(file, b"")) {
+        tracing::warn!("the user will not be told if this update is not installed: {e}");
+    }
+    let Some(s) = take_checked(staged)? else { return Ok(false) };
     // It may have waited for days, and « Quitter » asks nothing ([`room_for_staged`] is for a restart): the old version stays, and
     // offers the update again.
-    check_room(room())?;
+    check_room(free())?;
     let mut cmd = std::process::Command::new(&s.path);
     cmd.args(installer_args(relaunch)).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
     cmd.stderr(std::process::Stdio::null());
@@ -462,6 +482,26 @@ mod tests {
         assert!(staged.lock().unwrap().is_some(), "it goes on waiting for the room");
         // Nothing waits: the app only restarts.
         assert!(room_for(&Mutex::new(None), Some(0)).is_ok());
+    }
+
+    /// Whatever stops it: no room left, an installer that an antivirus took away, or one that does not start.
+    #[test]
+    fn an_update_that_was_to_be_installed_is_remembered() {
+        assert!(!launch(&Mutex::new(None), true, || None).unwrap(), "nothing waits");
+        assert_eq!(not_installed(), None);
+        for (what, there, free) in [("no room", true, Some(ROOM - 1)), ("taken away", false, None), ("not a program", true, None)] {
+            let path = staging_dir("9.9.9").join(FILE);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            if there {
+                std::fs::write(&path, b"installer").unwrap();
+            }
+            assert_eq!(not_installed(), None, "{what}: it still waits");
+            let staged = Mutex::new(Some(Staged { path, sha256: Sha256::digest(b"installer").into() }));
+            assert!(launch(&staged, true, || free).is_err(), "{what}");
+            assert_eq!(not_installed().as_deref(), Some("9.9.9"), "{what}");
+            remove_installers().unwrap();
+            assert_eq!(not_installed(), None, "{what}");
+        }
     }
 
     #[test]

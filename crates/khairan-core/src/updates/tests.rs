@@ -1,5 +1,5 @@
 use super::explain::{FAILURE_CAUSES, INSTALL_SCRIPT, explain_failure, sources_blocker};
-use super::install::{app_dir_of, build_release, fetch_origin};
+use super::install::{app_dir_of, build_release, fetch_origin, why_it_failed};
 use super::sshsig::testing::TestKey;
 use super::verify::{check_release_commit, git};
 use super::*;
@@ -25,6 +25,25 @@ fn fake_tools(dir: &Path, names: &[&str]) -> PathBuf {
         std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     bin
+}
+
+/// The log of a full disk takes nothing more: what stopped an earlier install does not explain this one.
+#[test]
+fn an_install_is_explained_by_what_it_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("update.log");
+    let e = anyhow::anyhow!("espace disque insuffisant pour la mise à jour (1 Mo libres, 500 Mo nécessaires)");
+    let itself = format!("Installation en échec : {e}");
+    assert_eq!(why_it_failed(&log, 0, &e), itself, "no log at all");
+    let offline = "\n=== a ===\ncurl: (6) Could not resolve host: github.com\n";
+    std::fs::write(&log, offline).unwrap();
+    assert!(why_it_failed(&log, 0, &e).contains("connexion"));
+    let earlier = std::fs::metadata(&log).unwrap().len();
+    assert_eq!(why_it_failed(&log, earlier, &e), itself);
+    std::fs::write(&log, format!("{offline}\n=== b ===\nerror: No space left on device\n")).unwrap();
+    assert!(why_it_failed(&log, earlier, &e).contains("disque est plein"));
+    let en = crate::i18n_messages::localize("en", &itself);
+    assert_eq!(en, "Installation failed: not enough disk space for the update (1 MB free, 500 MB needed)");
 }
 
 #[test]
@@ -1650,6 +1669,74 @@ async fn the_installer_of_a_past_update_is_removed() {
     inner.update.lock().unwrap().state = "idle".into();
     tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
     assert!(!folder.exists());
+    core.shutdown();
+}
+
+/// An update was to be installed when Khairan last closed, and this version still runs: the user reads it, once.
+#[tokio::test(start_paused = true)]
+async fn an_update_that_did_not_go_through_is_told() {
+    for (version, tried, expected) in [("9.9.8", true, true), ("9.9.8", false, false), (CURRENT, true, false), ("0.0.1", true, false)] {
+        let what = format!("{version}, tried: {tried}");
+        let core = crate::core::Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let inner = core.inner.clone();
+        // Nothing is asked of GitHub.
+        let mut settings = core.settings();
+        settings.updates.check = false;
+        core.save_settings(settings).unwrap();
+        inner.owns_heartbeat.store(true, Ordering::SeqCst);
+        let folder = crate::paths::home().join("updates").join(version);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(windows::installer_name(version)), b"installer").unwrap();
+        if tried {
+            std::fs::write(folder.join(windows::TRIED), b"").unwrap();
+        }
+        let mut events = core.subscribe();
+        let mut notified = move || {
+            let told = std::iter::from_fn(|| events.try_recv().ok());
+            told.filter_map(|e| if let CoreEvent::Notify { title, .. } = e { Some(title) } else { None }).collect::<Vec<_>>()
+        };
+
+        spawn(inner.clone());
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert!(!folder.exists(), "{what}");
+        let st = inner.update_status();
+        if expected {
+            let said = format!("Khairan 9.9.8 n'a pas pu être installé, et la version {CURRENT} est toujours là.");
+            assert_eq!(st.state, "error", "{what}");
+            assert!(st.message.as_deref().is_some_and(|m| m.starts_with(&said)), "{what}: {:?}", st.message);
+            assert_eq!(notified(), ["Khairan 9.9.8 n'a pas pu être installé"], "{what}");
+        } else {
+            assert_eq!(st.state, "idle", "{what}");
+            assert_eq!(notified(), Vec::<String>::new(), "{what}");
+        }
+        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        assert_eq!(notified(), Vec::<String>::new(), "{what}: not told again");
+        core.shutdown();
+    }
+}
+
+/// The automatic install leaves the next try of an update that did not go through to the user, until the next check: it would
+/// otherwise start again each time Khairan opens. One that the user started meanwhile is left alone.
+#[tokio::test]
+async fn an_update_that_did_not_go_through_is_not_tried_again_at_once() {
+    let core = crate::core::Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let inner = core.inner.clone();
+    let here = || InstallHere { dir: None, blocker: None, fallback: false };
+    assert!(start_check(&inner));
+    assert!(auto_install_due(&finish_check(&inner, Ok(Some(release("v9.9.9"))), here()).unwrap()));
+    tell_not_installed(&inner, "9.9.9");
+    let st = inner.update_status();
+    assert!(!auto_install_due(&st));
+    assert!(st.available && st.can_install, "the user can");
+    assert!(start_check(&inner));
+    assert!(auto_install_due(&finish_check(&inner, Ok(Some(release("v9.9.9"))), here()).unwrap()));
+    for state in ["installing", "installed"] {
+        inner.update.lock().unwrap().state = state.into();
+        let mut events = core.subscribe();
+        tell_not_installed(&inner, "9.9.9");
+        assert_eq!(inner.update_status().state, state);
+        assert!(!std::iter::from_fn(|| events.try_recv().ok()).any(|e| matches!(e, CoreEvent::Notify { .. })), "{state}");
+    }
     core.shutdown();
 }
 
