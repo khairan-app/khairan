@@ -1276,6 +1276,37 @@ async fn what_is_told_of_the_others_is_only_the_last_thing_that_happened() {
     assert_eq!(told(), (Some(OUTPUT_CAPTURED.into()), None), "the whole output is still transcribed");
 }
 
+/// Their first sentence may wait a while to be written, behind others: what was told of them is over as soon as a sound comes
+/// from their side.
+#[tokio::test]
+async fn the_others_are_no_longer_said_to_be_unheard_once_a_sound_comes_from_them() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    let told = || {
+        let live = core.live_state();
+        live.capture_notice.or(live.last_error)
+    };
+    let level = |them| SidecarEvent::Level { me: -40.0, them };
+    let refused = "Capture du son de Zoom impossible (x). Nouvel essai en cours.";
+    start_without_sidecar(&mut session).await;
+    for (code, message) in [("no_app_sound", NO_APP_YET), ("tap_failed", refused)] {
+        session.on_event(sidecar_error(code, message, true)).await;
+        // What was heard just before may come after the message.
+        for them in [-30.0, -100.0] {
+            session.on_event(level(them)).await;
+            assert_eq!(told().as_deref(), Some(message), "{code}, {them} dBFS");
+        }
+        session.on_event(level(-42.0)).await;
+        assert_eq!(told(), None, "{code}");
+    }
+
+    session.on_event(sidecar_error("output_captured", OUTPUT_CAPTURED, true)).await;
+    for them in [-100.0, -30.0] {
+        session.on_event(level(them)).await;
+    }
+    assert_eq!(told().as_deref(), Some(OUTPUT_CAPTURED), "the whole output is still transcribed");
+}
+
 /// macOS, the call app opens and the system refuses its sound: nobody will be heard until the user allows it, whatever was
 /// promised at the start.
 #[tokio::test]

@@ -280,7 +280,7 @@ struct Session {
     /// What it said of the microphone, shown there too, until the microphone works again.
     mic_trouble: events::MicTrouble,
     /// Why it hears nobody but the user (no app plays anything yet, or its sound cannot be captured), until it does.
-    others_unheard: Option<String>,
+    others_unheard: Option<events::Unheard>,
     /// Ids of the double-press shortcuts last sent to the sidecar: it is trusted for these only.
     hotkey_ids: BTreeSet<String>,
     /// The double-press shortcuts last sent to the sidecar (`None` before the first time).

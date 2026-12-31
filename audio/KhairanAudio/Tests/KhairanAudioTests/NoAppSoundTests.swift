@@ -28,7 +28,8 @@ final class NoAppSoundTests: XCTestCase {
             config: CaptureSession.Config(vocabulary: [], silenceMs: 400, keepAudio: false, audioDir: nil, language: "fr"),
             output: output,
             permissions: PermissionsTracker(preflight: { systemAudio }),
-            models: SpeechModels(backend: NoBackend(), forceEnergyVAD: true)
+            models: SpeechModels(backend: NoBackend(), forceEnergyVAD: true),
+            tapMode: .apps
         )
         session.start(tapSource: source, micPermission: .unknown)
         await session.stop()

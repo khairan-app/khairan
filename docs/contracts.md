@@ -648,9 +648,9 @@ as it happens, with a line break before and after it:
 - Code `output_captured` (recoverable, Windows sidecar): the system does not hand over an app's own
   sound, so all that its output plays is captured instead, other apps and notifications included.
 - In both cases nothing failed: the core shows `message` in `LiveState.capture_notice`, until the meeting ends or the sidecar
-  does. `no_app_sound` and `tap_failed` say why the others are not heard: each is shown until they are, or until the sidecar
-  says anything else of their sound (one of these two, `output_captured`, `system_audio_denied`). `output_captured` stays
-  beside a later failure.
+  does. `no_app_sound` and `tap_failed` say why the others are not heard: each is shown until they are (a sentence, or a
+  `level` above −100 after one at −100), or until the sidecar says anything else of their sound (one of these two,
+  `output_captured`, `system_audio_denied`). `output_captured` stays beside a later failure.
 - A failure of the capture (`tap_failed`, `device_changed`, `recording_failed`…) is shown in `LiveState.last_error`, in its words
   alone (its code goes to the log), until another capture starts: the sidecar then says again what still fails. What is said of the
   microphone, which the user can put right, is shown no longer than it lasts: `device_changed` until the microphone is heard

@@ -16,9 +16,10 @@ pub(super) struct MicTrouble {
     missing: Option<String>,
 }
 
-struct Unheard {
+/// Why the microphone, or the others, are not heard.
+pub(super) struct Unheard {
     told: String,
-    /// What the microphone heard just before may come after the message: true once nothing comes any more.
+    /// What was heard just before may come after the message: true once nothing comes any more.
     silent: bool,
 }
 
@@ -75,6 +76,7 @@ impl Session {
             SidecarEvent::Aside { on, t } => self.on_aside(on, t),
             SidecarEvent::Level { me, them } => {
                 self.on_microphone_level(me);
+                self.on_level_of_the_others(them);
                 self.levels = Levels { me, them };
                 if self.last_level_emit.elapsed() >= Duration::from_millis(250) {
                     self.last_level_emit = Instant::now();
@@ -357,8 +359,17 @@ impl Session {
 
     /// Why the others are not heard, in place of what was told before; `None` once they are.
     fn tell_of_the_others(&mut self, told: Option<String>) {
-        let before = std::mem::replace(&mut self.others_unheard, told);
-        self.no_longer_shown(before);
+        let before = std::mem::replace(&mut self.others_unheard, told.map(|told| Unheard { told, silent: false }));
+        self.no_longer_shown(before.map(|u| u.told));
+    }
+
+    /// A sound comes from the others' side, which was silent: their first sentence may wait a while to be written.
+    fn on_level_of_the_others(&mut self, them: f64) {
+        match &mut self.others_unheard {
+            Some(unheard) if them <= NO_SOUND => unheard.silent = true,
+            Some(unheard) if unheard.silent => self.tell_of_the_others(None),
+            _ => {}
+        }
     }
 
     /// Takes `told` out of what the user reads, unless something else was told since.
