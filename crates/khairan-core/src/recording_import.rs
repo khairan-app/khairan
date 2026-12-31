@@ -309,7 +309,7 @@ pub(crate) fn speaker_labels(sentences: &[(f64, f64, String)], turns: &[Turn]) -
 }
 
 /// File of an import's temporary folder naming the process that runs it (its pid).
-const OWNER_FILE: &str = "owner";
+pub(crate) const OWNER_FILE: &str = "owner";
 
 /// Whether a meeting is being listened to, here or in the app next to this core (the CLI): a
 /// second sidecar would load the speech models again and compete with live transcription, so an
@@ -350,23 +350,24 @@ fn notify_cancelled_by_listening(inner: &Inner, file_name: &str) {
     });
 }
 
+/// Whether a folder of the cache is the temporary one of an import.
+pub(crate) fn is_temporary(folder: &str) -> bool {
+    folder.starts_with("import-")
+}
+
 /// Removes the temporary folders of imports whose process is gone (the app or the CLI was killed
-/// during an import): their decoded audio would otherwise stay in the cache. A folder whose owner
-/// cannot be read is left alone, unless it is more than a day old.
+/// during an import): their decoded audio would otherwise stay in the cache. One that is more than a
+/// day old goes in any case: another program may have the number of its process by then.
 pub(crate) fn sweep_leftovers() {
     let Ok(entries) = std::fs::read_dir(crate::paths::cache_dir()) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
-        if !entry.file_name().to_string_lossy().starts_with("import-") || !path.is_dir() {
+        if !is_temporary(&entry.file_name().to_string_lossy()) || !path.is_dir() {
             continue;
         }
-        let gone = match std::fs::read_to_string(path.join(OWNER_FILE)) {
-            Ok(owner) => crate::db::process_gone(owner.trim()),
-            Err(_) => {
-                entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > Duration::from_secs(24 * 3600)))
-            }
-        };
-        if gone {
+        let gone = std::fs::read_to_string(path.join(OWNER_FILE)).is_ok_and(|owner| crate::db::process_gone(owner.trim()));
+        let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).unwrap_or_default();
+        if gone || age > Duration::from_secs(24 * 3600) {
             match std::fs::remove_dir_all(&path) {
                 Ok(()) => tracing::info!("left-over recording import folder removed"),
                 Err(e) => tracing::warn!("left-over recording import folder not removed: {e}"),
@@ -966,6 +967,18 @@ done
         sweep_leftovers();
         assert!(!killed.exists());
         assert!(running.exists() && unknown.exists() && other.exists());
+
+        // Another program has the number of a process that was killed long ago.
+        #[cfg(unix)]
+        {
+            let long_ago = std::time::SystemTime::now() - Duration::from_secs(25 * 3600);
+            for dir in [&running, &unknown, &other] {
+                std::fs::File::open(dir).unwrap().set_modified(long_ago).unwrap();
+            }
+            sweep_leftovers();
+            assert!(!running.exists() && !unknown.exists());
+            assert!(other.exists());
+        }
     }
 
     #[test]

@@ -354,14 +354,16 @@ loudspeakers, nothing the others said came back under « Moi ».
 - **Proxy**: neither `curl` (new versions, updates, models of the local AI) nor `ureq` (speech models) goes through the one of
   Windows' settings. `khairan_protocol::proxy` asks Windows for it (written there, told by a script, found on the network), takes
   the first that accepts a connection, and none when `HTTPS_PROXY` gives another. It does not sign in with the user's session.
-- **Notifications**: Khairan shows its own (`app/src-tauri/src/notify.rs`) and listens to a click for
-  as long as it runs, in the notification centre too. `tauri-plugin-notification` stops listening
-  when one leaves the screen, which « Do not disturb » makes it do at once: a click did nothing then.
+- **Notifications**: Khairan shows its own (`app/src-tauri/src/notify.rs`). For a click, Windows calls a class that the app
+  offers (`INotificationActivationCallback`): on the screen, in the notification centre, and once Khairan has quit, after
+  starting it. `tauri-plugin-notification` stops listening when one leaves the screen, which « Do not disturb » makes it
+  do at once: a click did nothing then.
   They need an AppUserModelID, the bundle identifier (`app.khairan.app`). The NSIS installer gives it to the Start
-  menu shortcut (#971) and writes it in the registry (`HKCU\Software\Classes\AppUserModelId`), with a name and a picture:
-  of a name that only a shortcut has, Windows tells the app of no click once the notification has left the screen. Under
-  `tauri dev` or `cargo run`, they show under Windows PowerShell's name at best: check notifications (and clicking them)
-  from an installed build only. Once Khairan has quit, a click does nothing.
+  menu shortcut (#971) and writes it in the registry (`HKCU\Software\Classes\AppUserModelId`), with a name, a picture and
+  that class, whose program is under `HKCU\Software\Classes\CLSID`. A Khairan opened « as an administrator » cannot be called
+  by Windows, which starts another one. That one takes the click and leaves; the first then hears of it from the notification
+  itself, for as long as it runs. Under `tauri dev` or `cargo run`, notifications show under Windows PowerShell's name at best: check them (and
+  clicking them) from an installed build only.
 - **Kept audio and extract audio**: kept as the mixed 16 kHz mono WAV (about 115 MB an hour),
   which WebView2 plays and an extract cuts without any tool; AAC through Media Foundation would be
   ten times smaller and is left for later (needs a Windows machine to check). The app plays no

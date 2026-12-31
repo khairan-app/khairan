@@ -957,8 +957,8 @@ delaying the capture (§5).
   environment variable `KHAIRAN_FFMPEG` (`FFMPEG_ENV`) of the import's sidecar. Canary 180M Flash
   transcribes `fr`, `en`, `es` and `de`; other languages use Parakeet.
 - The core removes `audio_dir` when the import ends, and writes its pid in an `owner` file there:
-  at the next start, and before each import, the folders of imports whose process is gone (the
-  app or the CLI was killed) are removed.
+  at the next start, before each import and at each maintenance pass (§1), the folders of imports
+  whose process is gone (the app or the CLI was killed), and any more than a day old, are removed.
 
 #### Linux sidecar (`crates/khairan-audio-linux`)
 

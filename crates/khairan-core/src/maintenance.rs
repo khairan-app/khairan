@@ -427,9 +427,11 @@ fn clean_audio(inner: &Inner) -> Result<()> {
     let live = inner.db.live_meeting()?.map(|m| m.id);
     // Not recordings: each is emptied by its owner.
     let others = [crate::paths::opened_files_dir(), crate::paths::import_dir()];
+    // An import may be going on, here or in the `khairan` CLI: only what is left of the others goes.
+    crate::recording_import::sweep_leftovers();
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        if Some(&name) == live.as_ref() || others.contains(&e.path()) {
+        if Some(&name) == live.as_ref() || others.contains(&e.path()) || crate::recording_import::is_temporary(&name) {
             continue;
         }
         match processing_pending(inner, &name) {
@@ -602,6 +604,25 @@ mod tests {
         for folder in &kept {
             assert!(folder.join("file").exists(), "{folder:?}");
         }
+    }
+
+    /// The first pass comes twenty seconds after Khairan opens, and an import may have started by then, here or in the
+    /// `khairan` CLI: the sound it reads is still to be transcribed. Of one that was killed, nothing stays.
+    #[test]
+    fn the_audio_cleanup_leaves_an_import_that_goes_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = core_with_file(&dir);
+        let import = |name: &str, owner: u32| {
+            let folder = crate::paths::cache_dir().join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(crate::recording_import::OWNER_FILE), owner.to_string()).unwrap();
+            std::fs::write(folder.join(khairan_protocol::DECODED_FILE), b"made up").unwrap();
+            folder
+        };
+        let (going_on, killed) = (import("import-1", std::process::id()), import("import-2", i32::MAX.unsigned_abs()));
+        clean_audio(&core.inner).unwrap();
+        assert!(going_on.join(khairan_protocol::DECODED_FILE).exists());
+        assert!(!killed.exists());
     }
 
     /// Backup files (daily and pre-migration) whose bytes contain `text`.
