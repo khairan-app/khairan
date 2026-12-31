@@ -671,12 +671,13 @@ as it happens, with a line break before and after it:
   `asr_failed`, `model_missing`, `bad_command`, `mic_denied` or `device_changed` with a French
   message: for one release the core still recognises those by the words « retranscription »,
   « diarisation » and « test » in the message, and only under these codes.
-- `model_missing` with `recoverable: true` during capture (Linux sidecar, right after
+- `model_missing` with `recoverable: true` during capture (Linux and Windows sidecars, right after
   `state: listening`): the live transcription model is not on disk yet and is being downloaded
   (first use, ≈ 490 MB), so no `segment` comes for a few minutes; `message` says so with the size.
-  The core shows `message` in `LiveState.last_error` without the code, sends a notification, and
-  clears it at the next `segment`. A failed download still ends with a non-recoverable
-  `model_missing`. The macOS sidecar does not send it.
+  Nothing failed: the core shows `message` in `LiveState.capture_notice`, before what `no_app_sound`
+  or `output_captured` say there, sends a notification, and clears it at the next `segment`. A failed
+  download still ends with a non-recoverable `model_missing`, shown in `LiveState.last_error` in its
+  place. The macOS sidecar does not send it.
 - The sidecar process ending during a meeting, or a `segment` that cannot be saved: the core sets
   `LiveState.last_error`, sends one notification opening the Live screen, and clears both marks at
   the next sentence saved (or when the meeting ends). It restarts the sidecar and never stops the
@@ -2132,7 +2133,8 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
      cases `last_error` says what to do, in the user's language, a notification says it once, and the program is looked for
      again, at most a minute apart */
   capture_notice: string | null /* what else is transcribed when the system does not hand over the sound of the
-     call's app alone (`output_captured`, §2), or that only the microphone is for now (`no_app_sound`): nothing failed */;
+     call's app alone (`output_captured`, §2), or that only the microphone is for now (`no_app_sound`), or nobody until the
+     live model is downloaded (`model_missing`): nothing failed */;
   pending_requests: number;
   call: { active: boolean; app: string | null; app_name: string | null; title: string | null };
   /* the call the meeting started from has ended and listening goes on (#1291): the message is shown

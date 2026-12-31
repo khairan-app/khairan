@@ -273,8 +273,11 @@ struct Session {
     /// The meeting closed so, until another one begins.
     left: Option<String>,
     /// Notice of the live model's first download (a recoverable `model_missing`), shown in
-    /// `last_error` until the first sentence proves the model is ready.
+    /// `capture_notice` until the first sentence proves the model is ready.
     model_notice: Option<String>,
+    /// What is transcribed of the others when nothing failed (`no_app_sound`, `output_captured`), shown there too, once the
+    /// model is ready.
+    others_notice: Option<String>,
     /// Failure of the capture the user was told about (the sidecar stopped, a sentence was not
     /// saved), shown in `last_error` until a sentence is saved again.
     capture_failure: Option<String>,
@@ -377,6 +380,7 @@ impl Session {
             close_stale,
             left: None,
             model_notice: None,
+            others_notice: None,
             capture_failure: None,
             sidecar_failure: None,
             mic_trouble: Default::default(),
