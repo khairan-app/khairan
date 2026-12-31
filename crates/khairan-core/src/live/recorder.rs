@@ -237,7 +237,8 @@ impl Session {
         self.inner.set_live_state(|s| s.writing = None);
     }
 
-    /// The recording of a meeting that has just ended, its header completed: the recorder only ever adds sound.
+    /// Completes the header of the recording of a meeting that has just ended, and that nothing writes any more: the recorder only
+    /// ever adds sound, and a sidecar that died may have written more than it had declared.
     pub(super) async fn complete_recording(&self, meeting_id: &str) {
         let Some(dir) = crate::paths::meeting_subdir(&crate::paths::cache_dir(), meeting_id) else { return };
         if let Err(e) = tokio::task::spawn_blocking(move || recording::repair_interrupted_recordings(&dir)).await {

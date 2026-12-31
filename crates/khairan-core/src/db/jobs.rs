@@ -63,8 +63,9 @@ pub(crate) struct AbandonedJob {
     pub request_failed: Option<String>,
 }
 
-/// A job that writes the text of a meeting recorded by this phone ([`Db::enqueue_text`]), in SQL.
-const TEXT: &str = "type='diarize' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.text') END";
+/// A job that writes the text of a meeting from its recording: any one of a phone ([`Db::enqueue_text`]), and what a computer did
+/// not write live ([`Db::enqueue_unwritten_text`]). In SQL.
+const TEXT: &str = "type='diarize' AND CASE WHEN json_valid(payload) THEN coalesce(json_extract(payload, '$.text'), 0) ELSE 0 END";
 
 /// One that nothing starts again by itself, in SQL: it failed, or its meeting was deleted before its end.
 const TEXT_LEFT: &str = "status IN ('error','cancelled')";
@@ -79,6 +80,9 @@ pub(super) fn write_text_again(t: &Transaction<'_>, meeting_id: &str) -> rusqlit
         [meeting_id],
     )
 }
+
+/// Payload field of a job that writes a text: how many times it failed ([`Db::put_off_text`]).
+pub(crate) const TEXT_TRIES: &str = "tries";
 
 /// Running jobs claimed by a drain of the queue: id and claim.
 fn running_drain_claims(c: &rusqlite::Connection) -> rusqlite::Result<Vec<(i64, String)>> {
@@ -96,14 +100,19 @@ fn end_claim(t: &Transaction<'_>, job: &Job, status: &str, error: Option<&str>) 
     if n > 0 && status == "error" && job.kind == JobKind::Report {
         settle_summary_wait(t, job.meeting_id.as_deref())?;
     }
-    // Read from the row, not from the claimed job: asked while it was running.
+    // Read from the row, not from the claimed job: asked while it was running. The summary of a text that could not be
+    // written waits for it to be tried again.
     if n > 0
         && status != "cancelled"
         && job.kind == JobKind::Diarize
         && let Some(mid) = job.meeting_id.as_deref()
-        && t.query_row(&format!("SELECT 1 FROM jobs WHERE id=?1 AND json_extract(payload, '$.{SUMMARY_ASKED}')"), [job.id], |_| Ok(()))
-            .optional()?
-            .is_some()
+        && t.query_row(
+            &format!("SELECT 1 FROM jobs WHERE id=?1 AND json_extract(payload, '$.{SUMMARY_ASKED}') AND NOT (status='error' AND {TEXT})"),
+            [job.id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some()
     {
         queue_asked_summary(t, mid)?;
     }
@@ -435,19 +444,74 @@ impl Db {
     /// Queues the text and the speakers of a meeting recorded by this phone. What failed before is forgotten.
     /// `cut_at_s`: the app was stopped there, in the middle of the recording.
     pub(crate) fn enqueue_text(&self, meeting_id: &str, cut_at_s: Option<f64>, no_space: bool) -> Result<()> {
+        self.queue_text(meeting_id, &serde_json::json!({ "text": true, "cut_at_s": cut_at_s, "no_space": no_space }))
+    }
+
+    /// Queues what a computer did not write of a meeting while it was listened to, then its speakers and its summary, left on
+    /// request or not ([`crate::jobs::ON_REQUEST`]).
+    pub(crate) fn enqueue_unwritten_text(&self, meeting_id: &str, on_request: bool) -> Result<()> {
+        self.queue_text(meeting_id, &serde_json::json!({ "text": true, crate::jobs::ON_REQUEST: on_request }))
+    }
+
+    fn queue_text(&self, meeting_id: &str, payload: &serde_json::Value) -> Result<()> {
         self.tx(|t| {
             t.execute(&format!("DELETE FROM jobs WHERE meeting_id=?1 AND {TEXT} AND {TEXT_LEFT}"), [meeting_id])?;
             t.execute(
-                "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
-                 SELECT ?1, ?2, json_object('text', json('true'), 'cut_at_s', ?4, 'no_space', ?5), 'pending', 0, ?3 \
+                "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) SELECT ?1, ?2, ?4, 'pending', 0, ?3 \
                  WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE type=?1 AND meeting_id=?2 AND status IN ('pending','running'))",
-                params![JobKind::Diarize, meeting_id, now_iso(), cut_at_s, no_space],
+                params![JobKind::Diarize, meeting_id, now_iso(), payload.to_string()],
             )?;
             Ok(())
         })
     }
 
-    /// Where the text of a meeting recorded by this phone is; `None` for any other meeting.
+    /// The text that failed, was left unfinished or was put off is to be written now, as it was asked for first. `false` when
+    /// there is none.
+    pub(crate) fn retry_text(&self, meeting_id: &str) -> Result<bool> {
+        self.tx(|t| {
+            let n = t.execute(
+                &format!(
+                    "UPDATE jobs SET status='pending', attempts=0, claim=NULL, error=NULL, finished_at=NULL, not_before=NULL, \
+                     payload=json_remove(payload, '$.{TEXT_TRIES}') \
+                     WHERE meeting_id=?1 AND {TEXT} AND ({TEXT_LEFT} OR status='pending' AND not_before IS NOT NULL)"
+                ),
+                [meeting_id],
+            )?;
+            if n > 0 {
+                // It was over, without its text.
+                t.execute("UPDATE meetings SET status='ended' WHERE id=?1 AND status='done'", [meeting_id])?;
+            }
+            Ok(n > 0)
+        })
+    }
+
+    /// Every text that was put off is to be written now. Returns how many there are, and whether another one is being written.
+    pub(crate) fn texts_are_due(&self) -> Result<(usize, bool)> {
+        self.tx(|t| {
+            let put_off = format!("{TEXT} AND status='pending' AND not_before IS NOT NULL");
+            let due = t.execute(&format!("UPDATE jobs SET not_before=NULL, error=NULL WHERE {put_off}"), [])?;
+            let writing = format!("SELECT EXISTS (SELECT 1 FROM jobs WHERE {TEXT} AND status='running')");
+            Ok((due, t.query_row(&writing, [], |r| r.get(0))?))
+        })
+    }
+
+    /// Puts off a claimed job that writes a text, and counts one more failure when it is one (`failed`). What was asked of it
+    /// meanwhile stays. `false` when this run of it is over (see [`Db::finish_job`]).
+    pub(crate) fn put_off_text(&self, job: &Job, failed: bool, not_before: &str, why: &str) -> Result<bool> {
+        self.with(|c| {
+            let n = c.execute(
+                &format!(
+                    "UPDATE jobs SET status='pending', not_before=?3, error=?4, attempts=0, claim=NULL, \
+                     payload=json_set(payload, '$.{TEXT_TRIES}', coalesce(json_extract(payload, '$.{TEXT_TRIES}'), 0) + ?5) \
+                     WHERE id=?1 AND claim=?2 AND status='running'"
+                ),
+                params![job.id, job.claim, not_before, why, failed],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// Where the text of a meeting is that is written from its recording ([`TEXT`]); `None` for any other meeting.
     pub(crate) fn recorded_here(&self, meeting_id: &str) -> Result<Option<crate::context::RecordedHere>> {
         use crate::context::{RecordedHere, TextState};
         self.with(|c| {
@@ -465,7 +529,9 @@ impl Db {
                         "done" => TextState::Written,
                         _ => TextState::Failed,
                     };
-                    let error = if text == TextState::Failed { r.get(1)? } else { None };
+                    // Why it failed, or why it still waits.
+                    let error =
+                        r.get::<_, Option<String>>(1)?.filter(|e| !e.is_empty() && matches!(text, TextState::Failed | TextState::Waiting));
                     Ok(RecordedHere { text, error, cut_at_s: r.get(2)?, no_space: r.get(3)?, no_voices: r.get(4)? })
                 },
             )

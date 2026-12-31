@@ -54,6 +54,9 @@ enum ErrorCode: String, Codable, Equatable {
     /// without it. Sent at most once per capture session.
     case recordingFailed = "recording_failed"
     case asrFailed = "asr_failed"
+    /// Something was said and will not be transcribed any more, though the recording holds it. Sent by the Linux and Windows
+    /// sidecars only.
+    case asrSkipped = "asr_skipped"
     case modelMissing = "model_missing"
     case badCommand = "bad_command"
     /// A `diarize` command failed (audio file missing, models unavailable, processing error).
@@ -72,7 +75,9 @@ enum ErrorCode: String, Codable, Equatable {
     case fileProtected = "file_protected"
     /// `transcribe_file`: no audio track, or none long enough.
     case fileEmpty = "file_empty"
-    /// `transcribe_file` failed for another reason (models, disk, processing).
+    /// `transcribe_file`: the transcription models are not there and could not be downloaded.
+    case fileNoModel = "file_no_model"
+    /// `transcribe_file` failed for another reason (disk, processing).
     case fileFailed = "file_failed"
     /// `transcribe_file` stopped by `cancel_file`.
     case fileCancelled = "file_cancelled"
@@ -746,7 +751,7 @@ enum CommandParser {
                 return .success(.transcribeFile(FileTranscriptionRequest(
                     requestId: id, file: file, audioDir: dir, language: lang,
                     vocabulary: uniqueTrimmed(p.vocabulary ?? []), diarize: p.diarize ?? false,
-                    voiceprints: p.voiceprints ?? false)))
+                    voiceprints: p.voiceprints ?? false, live: p.live ?? false)))
 
             case "cancel_file":
                 let p = try decoder.decode(CancelFilePayload.self, from: data)
@@ -970,12 +975,13 @@ enum CommandParser {
         let vocabulary: [String]?
         let diarize: Bool?
         let voiceprints: Bool?
+        let live: Bool?
 
         enum CodingKeys: String, CodingKey {
             case requestId = "request_id"
             case file
             case audioDir = "audio_dir"
-            case language, vocabulary, diarize, voiceprints
+            case language, vocabulary, diarize, voiceprints, live
         }
     }
 

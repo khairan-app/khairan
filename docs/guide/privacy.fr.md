@@ -5,7 +5,10 @@
 - **L'audio ne quitte jamais votre ordinateur.** La transcription tourne en local. Les fichiers audio
   temporaires sont supprimés une fois la réunion traitée : après le compte rendu, réussi ou en
   échec, ou dès la fin d'une réunion confidentielle sans compte rendu local (rétention réglable, 0 jour par défaut).
-  Seul l'audio que vous avez demandé à conserver pour réécouter une réunion reste plus longtemps
+  L'enregistrement d'une réunion dont le texte reste à écrire (une première réunion arrêtée avant
+  l'arrivée du modèle de transcription) est gardé jusqu'à ce que ce texte soit écrit ou la réunion
+  supprimée, même quand Khairan ne réessaie plus tout seul : c'est tout ce qui reste de ce qui s'est dit.
+  À part lui, seul l'audio que vous avez demandé à conserver pour réécouter une réunion reste plus longtemps
   (désactivé par défaut, réunion par réunion) : un fichier compact par réunion dans le dossier
   `audio/` à côté de la base (droits 600), où votre micro est muet pendant toute la durée d'un
   aparté et d'où les phrases dites en aparté sont coupées, jamais pour une réunion

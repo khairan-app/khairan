@@ -4,6 +4,7 @@
 
 <script lang="ts">
   import AgentGate from '../../lib/components/AgentGate.svelte';
+  import AwaitedText from './AwaitedText.svelte';
   import TranslateMenu from './TranslateMenu.svelte';
   import TranslationBar from './TranslationBar.svelte';
   import PlannedPoints from './PlannedPoints.svelte';
@@ -33,15 +34,17 @@
   import ContextEditor from '../../lib/components/ContextEditor.svelte';
   import { stopDialog } from '../../lib/stop.svelte';
   import ParticipantsEditor from '../../lib/components/ParticipantsEditor.svelte';
-  import type { Action, AgentInfo, JobFailure, MeetingContext, QuotaWait } from '../../lib/types';
+  import type { Action, AgentInfo, JobFailure, MeetingContext, QuotaWait, RecordedHere } from '../../lib/types';
   import { t, tk, tn } from '../../lib/i18n.svelte';
   import { capabilities } from '../../lib/capabilities.svelte';
   import { missingSummaryAgent, type MissingSummaryAgent } from '../../lib/summaryAgent';
   import { navigate } from '../../lib/router.svelte';
 
+  // `awaited`: the text of the meeting is still to be written from its recording.
   // `outline`: the parts of the summary shown, for the page's row of links (#1253).
-  let { detail, reload, outline = $bindable([]) }: {
+  let { detail, awaited = null, reload, outline = $bindable([]) }: {
     detail: MeetingDetail;
+    awaited?: RecordedHere | null;
     reload: () => Promise<void>;
     outline?: OutlinePart[];
   } = $props();
@@ -523,6 +526,8 @@
       <TranslationBar meetingId={m.id} {translation} translations={detail.translations} {readOnly} {reload} />
     {/if}
 
+    {#if awaited}<AwaitedText meetingId={m.id} text={awaited} partial told />{/if}
+
     {#if report.correlation_stale && !busy}
       <div class="quota row" role="status" data-correlation-stale>
         <Icon name="warn" size={15} />
@@ -740,7 +745,10 @@
   {:else}
     <div class="empty">
       <Icon name="note" size={24} stroke={1.5} />
-      {#if m.confidential && !capabilities.confidential_summary}
+      {#if awaited}
+        <AwaitedText meetingId={m.id} text={awaited} told />
+        {#if busy === 'regenerate'}<p>{t('Le compte rendu sera rédigé ensuite.')}</p>{/if}
+      {:else if m.confidential && !capabilities.confidential_summary}
         <h3>{t('Réunion confidentielle')}</h3>
         <p>{t('Aucun compte rendu : aucun appel à une IA qui quitte l’ordinateur. L’IA locale peut le rédiger sur cet ordinateur (Réglages → Agent IA → IA locale, et Réglages → Confidentialité).')}</p>
       {:else if m.confidential && m.status !== 'live' && m.status !== 'processing' && !busy && failure?.kind !== 'report'}

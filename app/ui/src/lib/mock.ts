@@ -722,7 +722,9 @@ export function createMockBackend(world?: MockWorld): Backend {
       step += 1;
       const over = step > 5 || !meetings.includes(store);
       recordedHere.set(id, { ...recordedHere.get(id)!, text: over ? 'written' : 'writing', error: null });
-      live.writing = over ? null : { meeting_id: id, speakers: step === 5, done_s: (total_s * Math.min(step, 4)) / 4, total_s };
+      if (onPhone) live.writing = over ? null : { meeting_id: id, speakers: step === 5, done_s: (total_s * Math.min(step, 4)) / 4, total_s };
+      // A computer writes what it had not written live, all at once.
+      else if (over) for (const [speaker, said] of LIVE_SCRIPT.slice(0, 4)) emit('steno://segment', pushSegment(store, speaker, said));
       if (over) store.meeting.status = 'done';
       else writingHere = setTimeout(next, 1000);
       emitLive();
@@ -4287,7 +4289,9 @@ export function createMockBackend(world?: MockWorld): Backend {
       s.meeting.status = 'processing';
       jobRuns(s.meeting.id, 'report', true);
       emit('steno://meetings', null);
-      setTimeout(() => {
+      const write = () => {
+        // As the core: a summary asked for before the text is written comes after it.
+        if ((recordedHere.get(s.meeting.id)?.text ?? 'written') !== 'written') return void setTimeout(write, 500);
         jobRuns(s.meeting.id, 'report', false);
         const last = s.reports.at(-1);
         const md = last ? last.markdown.split('\n## Liens avec le code')[0] : `# ${s.meeting.title}\n\n## En bref\n- Compte rendu régénéré.`;
@@ -4296,7 +4300,8 @@ export function createMockBackend(world?: MockWorld): Backend {
         summaryPoints(s);
         emit('steno://report', { meeting_id: s.meeting.id, version: s.reports.length });
         emit('steno://meetings', null);
-      }, 2500);
+      };
+      setTimeout(write, 2500);
       return null;
     },
     correlate: (a) => {
@@ -5570,11 +5575,12 @@ export function createMockBackend(world?: MockWorld): Backend {
       oldApp = null;
       return null;
     },
-    // Never on a computer, which writes the text during the meeting.
     retry_transcription: (a) => {
       const s = find(String(a.id));
-      if (recordedHere.get(s.meeting.id)?.text !== 'failed') throw 'La transcription de cette réunion n’a pas échoué.';
+      const here = recordedHere.get(s.meeting.id);
+      if (here?.text !== 'failed' && !(here?.text === 'waiting' && here.error)) throw 'La transcription de cette réunion n’a pas échoué.';
       writeHere(s);
+      emit('steno://meetings', null);
       return null;
     },
     get_meeting_context: (a) => {
@@ -6010,14 +6016,16 @@ export function createMockBackend(world?: MockWorld): Backend {
       asksUnderWay.get(id)?.forEach(clearTimeout);
       tellAsked(id, state);
     },
-    /** Test helper: the recorder of the phone is there (`live`), and the text of this meeting stands so (`here`). */
-    recorder(o: { live?: Partial<LiveState>; here?: RecordedHere & { id: string; status: Meeting['status'] } }): void {
+    /** Test helper: the recorder of the phone is there (`live`), and the text of this meeting stands so (`here`), with no more
+     *  than its first `sentences`. */
+    recorder(o: { live?: Partial<LiveState>; here?: RecordedHere & { id: string; status: Meeting['status']; sentences?: number } }): void {
       clearTimeout(writingHere);
       if (o.here) {
-        const { id, status, ...here } = o.here;
+        const { id, status, sentences, ...here } = o.here;
         const store = meetings.find((x) => x.meeting.id === id)!;
         recordedHere.set(id, here);
         store.meeting.status = status;
+        if (store.segments.splice(sentences ?? Infinity).length) emit('steno://transcript', { meeting_id: id });
         // As the core: everyone has the same name until the voices are told apart.
         if (here.no_voices) for (const s of store.segments) s.speaker = 'Salle';
       }

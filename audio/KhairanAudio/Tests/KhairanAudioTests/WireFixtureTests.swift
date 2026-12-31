@@ -121,6 +121,8 @@ final class WireFixtureTests: XCTestCase {
                                                      voiceprints: true)),
             .transcribeFile(FileTranscriptionRequest(requestId: "import-8b21", file: "/tmp/enregistrements/memo.ogg",
                                                      audioDir: "/tmp/steno/import-8b21", language: "en")),
+            .transcribeFile(FileTranscriptionRequest(requestId: "import-5d90", file: "/tmp/steno/2026-11-26-daily/them.wav",
+                                                     audioDir: "/tmp/steno/import-5d90", language: "fr", live: true)),
             .cancelFile(requestId: "import-7f3a"),
             .permissions,
             .requestPermission(.systemAudio),
@@ -185,6 +187,7 @@ final class WireFixtureTests: XCTestCase {
         case .deviceMissing: return "device_missing"
         case .recordingFailed: return "recording_failed"
         case .asrFailed: return "asr_failed"
+        case .asrSkipped: return "asr_skipped"
         case .modelMissing: return "model_missing"
         case .badCommand: return "bad_command"
         case .diarizeFailed: return "diarize_failed"
@@ -195,6 +198,7 @@ final class WireFixtureTests: XCTestCase {
         case .fileDamaged: return "file_damaged"
         case .fileProtected: return "file_protected"
         case .fileEmpty: return "file_empty"
+        case .fileNoModel: return "file_no_model"
         case .fileFailed: return "file_failed"
         case .fileCancelled: return "file_cancelled"
         }
@@ -288,6 +292,7 @@ final class WireFixtureTests: XCTestCase {
             .error(code: .deviceMissing, message: DeviceMessages.inputMissing("usb-casque-42"), recoverable: true),
             .error(code: .recordingFailed, message: "Enregistrement de la réunion impossible.", recoverable: true),
             .error(code: .asrFailed, message: "Transcription impossible.", recoverable: true),
+            .error(code: .asrSkipped, message: "Transcription incomplète.", recoverable: true),
             .error(code: .modelMissing, message: "Modèle de transcription indisponible.", recoverable: false),
             .error(code: .badCommand, message: CommandParseError.unknownCommand("danse").message, recoverable: true),
             .error(code: .diarizeFailed, message: "Diarisation impossible.", recoverable: true),
@@ -298,6 +303,7 @@ final class WireFixtureTests: XCTestCase {
             .error(code: .fileDamaged, message: "Fichier endommagé ou incomplet.", recoverable: true),
             .error(code: .fileProtected, message: "Fichier protégé (DRM).", recoverable: true),
             .error(code: .fileEmpty, message: "Aucune piste audio dans ce fichier.", recoverable: true),
+            .error(code: .fileNoModel, message: "Modèle de transcription indisponible pour ce fichier.", recoverable: true),
             .error(code: .fileFailed, message: "Transcription du fichier impossible.", recoverable: true),
             .error(code: .fileCancelled, message: "Transcription du fichier annulée.", recoverable: true),
         ]
@@ -328,8 +334,9 @@ final class WireFixtureTests: XCTestCase {
         }
         XCTAssertEqual(Set(codes), [
             "mic_denied", "system_audio_denied", "tap_failed", "no_app_sound", "output_captured", "device_changed", "device_missing", "recording_failed",
-            "asr_failed", "model_missing", "bad_command", "diarize_failed", "retranscribe_failed", "wake_test_failed",
-            "dictate_failed", "file_unsupported", "file_damaged", "file_protected", "file_empty", "file_failed", "file_cancelled",
+            "asr_failed", "asr_skipped", "model_missing", "bad_command", "diarize_failed", "retranscribe_failed", "wake_test_failed",
+            "dictate_failed", "file_unsupported", "file_damaged", "file_protected", "file_empty", "file_no_model", "file_failed",
+            "file_cancelled",
         ], "every error code is in events.jsonl")
     }
 }

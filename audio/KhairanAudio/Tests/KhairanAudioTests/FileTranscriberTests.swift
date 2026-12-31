@@ -235,6 +235,51 @@ final class FileTranscriberTests: XCTestCase {
         }
         XCTAssertEqual(sentences, 1)
     }
+
+    /// The recording of a meeting is deleted once its text is written: a model that refuses all of it is no silence.
+    func testAFileOfWhichNoSentenceCouldBeTranscribedHasFailed() async throws {
+        struct Refusal: Error, CustomStringConvertible { let description = "mémoire insuffisante" }
+        func sentences(_ recognize: @escaping ([Float]) async throws -> String) async throws -> Int {
+            try await FileTranscriber.transcribe(
+                source: InMemoryClipSource(samples: bursts(3)), vad: EnergyVAD(), language: "fr",
+                corrector: VocabularyCorrector(vocabulary: []), cancel: CancelFlag(),
+                recognize: recognize, progress: { _ in }, emit: { _, _, _ in })
+        }
+        do {
+            _ = try await sentences { _ in throw Refusal() }
+            XCTFail("taken for a silence")
+        } catch let error as FileImportError {
+            XCTAssertEqual(error, .failed("mémoire insuffisante"))
+        }
+        var heard = 0
+        let others = try await sentences { _ in
+            heard += 1
+            if heard == 1 { throw Refusal() }
+            return "Une phrase."
+        }
+        XCTAssertEqual(others, 2, "one sentence refused does not end the file")
+        let noise = try await sentences { _ in "" }
+        XCTAssertEqual(noise, 0, "only noise")
+    }
+
+    /// The last sentence is refused just as the file is cancelled: whoever cancelled it is not told that it has failed.
+    func testAFileCancelledDuringItsOnlySentenceIsNotAFailure() async throws {
+        struct Refusal: Error {}
+        let cancel = CancelFlag()
+        do {
+            _ = try await FileTranscriber.transcribe(
+                source: InMemoryClipSource(samples: bursts(1)), vad: EnergyVAD(), language: "fr",
+                corrector: VocabularyCorrector(vocabulary: []), cancel: cancel,
+                recognize: { _ in
+                    cancel.cancel()
+                    throw Refusal()
+                },
+                progress: { _ in }, emit: { _, _, _ in })
+            XCTFail("neither cancelled nor failed")
+        } catch let error as FileImportError {
+            XCTAssertEqual(error, .cancelled)
+        }
+    }
 }
 
 // MARK: - Controller
@@ -250,9 +295,27 @@ private final class TwoVoices: SpeakerDiarizer {
     }
 }
 
+/// Hears a word on the noise of the first burst, then a sentence.
+private final class NoiseThenVoice: SpeechRecognizer {
+    let name = "fake-live"
+    private var heard = 0
+    func transcribe(_ samples: [Float]) async throws -> String { try await transcribeDetailed(samples).text }
+    func transcribeDetailed(_: [Float]) async throws -> (text: String, confidence: Float?) {
+        heard += 1
+        return heard == 1 ? ("Yeah.", 0.5) : ("On valide le planning de Hublot.", 0.9)
+    }
+}
+
 private final class FileBackend: SpeechBackend {
     let asrName = "fake"
-    func loadRecognizer() async throws -> SpeechRecognizer { throw SpeechModelError.unavailable("unused") }
+    /// The live model is still being downloaded.
+    var modelComing = false
+    let modelAsked = XCTestExpectation(description: "the live model is asked for")
+    func loadRecognizer() async throws -> SpeechRecognizer {
+        modelAsked.fulfill()
+        if modelComing { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        return NoiseThenVoice()
+    }
     func loadVADFactory() async throws -> () -> VoiceActivityDetector { throw SpeechModelError.unavailable("energy VAD in tests") }
     func loadDiarizer() async throws -> SpeakerDiarizer { TwoVoices() }
     func loadFinalRecognizer(language: String) async throws -> FinalRecognizer { FixedFinal() }
@@ -295,8 +358,8 @@ final class ControllerFileTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    private func controller(_ lines: Lines) -> Controller {
-        Controller(output: lines.output, backend: FileBackend(),
+    private func controller(_ lines: Lines, backend: FileBackend = FileBackend()) -> Controller {
+        Controller(output: lines.output, backend: backend,
                    microphone: MicrophoneAuthorization(status: { .denied }, request: { .denied }))
     }
 
@@ -332,6 +395,19 @@ final class ControllerFileTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the original is never touched")
     }
 
+    /// Beside a call, the microphone often hears nothing but noise: the word that the live model writes on it is left out of the
+    /// text of a meeting, as while listening.
+    func testAWordWrittenOnNoiseIsLeftOutOfAMeeting() async throws {
+        let lines = Lines()
+        let c = controller(lines)
+        let file = try m4a(bursts(2))
+        await c.handle(.transcribeFile(FileTranscriptionRequest(requestId: "import-4", file: file.path, audioDir: dir.path, language: "fr", live: true)))
+        let done = await lines.wait(for: "file_done")
+        XCTAssertNotNil(done, "types: \(lines.all.compactMap { $0["type"] })")
+        let segments = lines.all.filter { $0["type"] as? String == "file_segment" }
+        XCTAssertEqual(segments.compactMap { $0["text"] as? String }, ["On valide le planning de Hublot."])
+    }
+
     func testAnUnreadableFileAnswersItsCodeAndNoDone() async throws {
         let lines = Lines()
         let c = controller(lines)
@@ -351,6 +427,20 @@ final class ControllerFileTests: XCTestCase {
         let reply = await lines.wait(for: "error")
         let error = try XCTUnwrap(reply)
         XCTAssertEqual(error["code"] as? String, "file_cancelled")
+    }
+
+    /// The download of the model may take minutes, and goes on for the others.
+    func testAFileCancelledDuringTheDownloadOfItsModelIsLeftAtOnce() async throws {
+        let lines = Lines()
+        let backend = FileBackend()
+        backend.modelComing = true
+        let c = controller(lines, backend: backend)
+        let file = try m4a(bursts(2))
+        await c.handle(.transcribeFile(FileTranscriptionRequest(requestId: "import-5", file: file.path, audioDir: dir.path, language: "fr", live: true)))
+        await fulfillment(of: [backend.modelAsked], timeout: 10)
+        await c.handle(.cancelFile(requestId: "import-5"))
+        let reply = await lines.wait(for: "error")
+        XCTAssertEqual(reply?["code"] as? String, "file_cancelled")
     }
 
     func testTheCommandIsCheckedBeforeAnythingRuns() {

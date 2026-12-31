@@ -30,6 +30,7 @@
 {"cmd":"transcribe_file","request_id":"import-7f3a","file":"/tmp/enregistrements/atelier nova.m4a","audio_dir":"/tmp/steno/import-7f3a","language":"fr","vocabulary":["Hublot"],"diarize":true}
 {"cmd":"transcribe_file","request_id":"import-c04d","file":"/tmp/enregistrements/revue.mp3","audio_dir":"/tmp/steno/import-c04d","language":"fr","vocabulary":[],"diarize":true,"voiceprints":true}
 {"cmd":"transcribe_file","request_id":"import-8b21","file":"/tmp/enregistrements/memo.ogg","audio_dir":"/tmp/steno/import-8b21","language":"en","vocabulary":[],"diarize":false}
+{"cmd":"transcribe_file","request_id":"import-5d90","file":"/tmp/steno/2026-11-26-daily/them.wav","audio_dir":"/tmp/steno/import-5d90","language":"fr","vocabulary":[],"diarize":false,"live":true}
 {"cmd":"cancel_file","request_id":"import-7f3a"}
 {"cmd":"permissions"}
 {"cmd":"request_permission","kind":"system_audio"}

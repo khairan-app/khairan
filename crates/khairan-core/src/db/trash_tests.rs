@@ -98,7 +98,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("db/privacy.rs", "remove_project", "refuses a live meeting"),
     ("db/projects.rs", "purge_project_transcripts_before", "the project's retention applies in the trash"),
     ("db/recordings.rs", "origin_meeting", "the same file imported again brings the meeting back, never a copy"),
-    ("db/segments.rs", "insert_segment", "sentence numbers stay unique"),
+    ("db/segments.rs", "insert", "sentence numbers stay unique"),
     ("db/segments.rs", "segments_from", "{table} is live_segments, or segments for any_segments (audio cuts)"),
     ("db/shares.rs", "share_row", "the same file imported again brings the meeting back, never a copy"),
     ("db/tags.rs", "add_tags_to", "counts on an owner its caller checked"),

@@ -230,6 +230,44 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   A `diarize` job with `on_request: true` in its payload queues none, whatever the setting then
   says: the window after that stop offered the summary with writing on request, so automatic
   writing chosen there is for the next meetings.
+- **Text written from the recording** (a computer; a phone does it for every meeting, §11): what
+  was said while the live transcription model was not there yet (first use, §2 `model_missing`) is
+  written once the meeting is over. Its `diarize` job then has `text: true` in its payload, whatever
+  the speakers setting says. Queued at the end of a meeting whose recording holds sound (a slow
+  computer may still be writing it, and its header say so only later), when the
+  model was missing as listening started and sentences still wait for it or were skipped
+  (`asr_skipped`), when the sidecar then went away, with what it had left, or when a crash left the
+  meeting live without one sentence, or with an empty file named `unwritten` in its audio folder. That
+  file is written when the model is said to be missing, and when a meeting is listened to again
+  before its text is there. Not when the computer is only slow: it would not read them any faster.
+  - The live session's sidecar reads `them.wav`, then `me.wav` (in person: the microphone only),
+    with `transcribe_file` and `live: true` (§2), at most 4 hours each. When a channel has sentences
+    already, it is given a copy, in the request's `audio_dir`, that is silent in their place: what is
+    written is not transcribed twice, and a sentence said just before or after one ends there. The
+    channel is read once more when its recording has changed since the copy: a slow computer still
+    wrote the end of it, which the sidecar waits for (§2). Asides stay private, echoes are marked,
+    among the sentences that were there too. All are inserted at once, each sent as a
+    `steno://segment`, and a notification says that the text is there, unless nothing was said. Their
+    hour is that of the recording's journal (§2): what the computer slept meanwhile is not counted. The
+    job then goes on as any `diarize`: end-of-meeting model, speakers, summary. A confidential meeting
+    without the local AI gets its text and nothing more.
+  - Never while a meeting is listened to: a start cancels it, and it is tried again every 30 s, once
+    the sidecar has said that it left the file. That is no failure.
+    Without its model (`file_no_model`), or in a core that has no sidecar (`khairan daemon` may have
+    closed the meeting after a crash), it is tried again after a minute, then after half of the time
+    already waited, 6 hours at most, for 7 days: each vain try may download hundreds of megabytes. Any
+    other failure: again after 1 minute, then after 5; then the job ends in `error`, a notification
+    says so, the meeting is `done` and no summary is written without its text. One that was put off is
+    tried at once when Khairan opens, and one that lacked its model as soon as that has just written
+    something else (the text or a sentence of another meeting, a dictation, the test of the wake word).
+  - Until its text is written or has failed, and again once `retry_transcription` asks for it, the
+    meeting is `ended` (the "meeting ended" notification says where the text will come from) and
+    nothing of it is exchanged with other devices (§10). Its recording is kept whatever the retention
+    (§4), even after a failure, until the text is written or the meeting deleted.
+    `MeetingContext.recorded_here` says where the text is, and why it waits or failed;
+    `retry_transcription` writes it now. A summary asked for meanwhile comes after the text, and waits
+    for a new try when the text failed. The app closed in the middle is no failure: the text is written
+    once it is open again. In the trash (D-022), it stops; brought back, it goes on.
 - **Window after a stop** (`report.ask_context_on_stop`, §4): when the user stops listening
   (`stop_meeting` from any window, the shortcut, the voice command), never on a shutdown, a quit
   or the recovery of a crash, and never for a confidential meeting, the core keeps the meeting's
@@ -660,9 +698,9 @@ as it happens, with a line break before and after it:
   another one is chosen. The sidecar says `device_missing` once: when a later `device_changed` took its place, it is shown
   again as soon as the default microphone is heard.
 - Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `no_app_sound`, `output_captured`, `device_changed`, `device_missing`,
-  `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
+  `recording_failed`, `asr_failed`, `asr_skipped`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
-  `file_damaged`, `file_protected`, `file_empty`, `file_failed`, `file_cancelled`.
+  `file_damaged`, `file_protected`, `file_empty`, `file_no_model`, `file_failed`, `file_cancelled`.
 - The `error` event does not say which command it answers: a failed `diarize`, `retranscribe`,
   `wake_test` or dictation carries its own code (`diarize_failed`, `retranscribe_failed`, `wake_test_failed`,
   `dictate_failed`, whatever the cause: audio file or model missing, unsupported language, microphone denied,
@@ -683,7 +721,13 @@ as it happens, with a line break before and after it:
   place. The same two sidecars send it, with a sentence of its own, when the text of a dictation
   waits for that download outside a capture: the core sends the notification only, and a failed
   download is then a `dictate_failed`. A `stop` during the download drops the sentences of its own
-  capture only: a dictation and a `transcribe_file` go on waiting. The macOS sidecar does not send it.
+  capture only, which the core then writes from the recording (§1): a dictation and a `transcribe_file`
+  go on waiting. The macOS sidecar does not send it during a download, only when it failed.
+- `asr_skipped` (recoverable, Linux and Windows sidecars): something said will not be transcribed any
+  more, because this computer does not follow or because listening stopped first; the recording still
+  holds it. The core shows it as it shows `asr_failed`, unless the live model was missing when this
+  capture started: it then says nothing, and writes the text from the recording (§1). `asr_failed`
+  tells what is late or was refused by the model.
 - The sidecar process ending during a meeting, or a `segment` that cannot be saved: the core sets
   `LiveState.last_error`, sends one notification opening the Live screen, and clears both marks at
   the next sentence saved (or when the meeting ends). It restarts the sidecar and never stops the
@@ -717,6 +761,8 @@ as it happens, with a line break before and after it:
  "items":[{"id":42,"file":"them.wav","t0":12.0,"t1":18.5}]}
 {"cmd":"transcribe_file","request_id":"import-7f3a","file":"/…/atelier nova.m4a","audio_dir":"/…/Caches/Khairan/import-7f3a",
  "language":"fr","vocabulary":["Hublot"],"diarize":true}
+{"cmd":"transcribe_file","request_id":"import-5d90","file":"/…/Caches/Khairan/<meeting_id>/them.wav","audio_dir":"/…/Caches/Khairan/import-5d90",
+ "language":"fr","vocabulary":[],"diarize":false,"live":true}           // a meeting that has ended, with the live model
 {"cmd":"diarize","meeting_id":"…","audio_dir":"…","voiceprints":true}   // also a voiceprint per speaker
 {"cmd":"cancel_file","request_id":"import-7f3a"}
 {"cmd":"calendar_events","from":"2026-11-27T08:00:00+01:00","to":"2026-12-04T08:00:00+01:00"}   // "calendar" permission (optional)
@@ -910,6 +956,10 @@ listening, and starting to listen — whatever started it: window, menu bar, sho
 meeting, resume, CLI — cancels the import running, as `cancel_recording_import` does, without
 delaying the capture (§5).
 
+The same command writes the text of a meeting that has ended (§1, "Text written from the
+recording"). It then goes to the live session's sidecar, which has the model already or is
+downloading it: never during a meeting, and `cancel_file` as soon as one starts.
+
 - `file` (absolute path, as the system writes it: `/…`, `C:\…`, `\\server\…`) is only read, never
   copied or changed. `audio_dir` (absolute path) is a private folder the core creates in its cache
   and removes when the import ends, whatever the outcome; the sidecar writes the decoded audio
@@ -918,7 +968,11 @@ delaying the capture (§5).
 - `language` (ISO code, required): the language of the recording, fixed. The core sends the
   project's language when it sets one, else `audio.final_transcription` (`auto` = the interface
   language), else the interface language. `vocabulary`: words to correct towards, as in `start`.
-  `diarize`: tell the speakers apart (default `false`).
+  `diarize`: tell the speakers apart (default `false`). `live`: with the live transcription model
+  instead of the end-of-meeting one (default `false`, left out then). What that model writes on noise
+  is then left out, as while listening.
+- The file is read once the capture that may still write it has stopped. The live model, when it is not
+  there, is downloaded first, for as long as it takes. `cancel_file` waits for neither.
 - Processing: the file's first audio track is decoded into `decoded.wav` (stage `decode`), then
   read 30 s at a time through voice detection and the segmenter, as live audio is, and each
   sentence is transcribed (stage `transcribe`): memory holds one excerpt and one sentence whatever
@@ -935,10 +989,13 @@ delaying the capture (§5).
   A recording without speech ends with `file_done` and no `file_segment`.
 - Errors (recoverable, then nothing more for that request): `file_unsupported` (format or codec
   the sidecar cannot decode), `file_damaged` (unreadable, cut or corrupt), `file_protected` (DRM),
-  `file_empty` (no audio track, or less than half a second of sound), `file_failed` (anything else:
-  file missing, model unavailable, disk full; also a `transcribe_file` while another one runs: one
-  at a time), `file_cancelled` (after `cancel_file`, and as the answer to a `cancel_file` whose
-  request is not running). A request refused as a whole (`bad_command`) ends the import too.
+  `file_empty` (no audio track, or less than half a second of sound), `file_no_model` (the
+  transcription model is not there and could not be downloaded: the same file may be asked for
+  later), `file_failed` (anything else: file missing, disk full, a model that failed on every
+  sentence; also a `transcribe_file` while another one runs: one at a time, and the next one may come
+  as soon as this one is answered), `file_cancelled` (after
+  `cancel_file`, and as the answer to a `cancel_file` whose request is not running). One sentence that
+  the model fails on is only left out. A request refused as a whole (`bad_command`) ends the import too.
 - `cancel_file`: stops the request at the next sentence or decoding block; the sidecar removes
   `decoded.wav` and answers `file_cancelled`. The core waits 10 s at most for it, then stops the
   process.
@@ -994,13 +1051,14 @@ Same protocol; what differs:
   sound; active only when the default output is not a headset (`KHAIRAN_AEC=0|1` to force it).
 - Transcription that falls behind the meeting (slow or busy CPU): above 30 s between the end of an
   utterance and its transcription, a recoverable `asr_failed` says so; at most 120 s of speech
-  waits per channel, beyond which the oldest utterances are dropped and a recoverable `asr_failed`
+  waits per channel, beyond which the oldest utterances are dropped and a recoverable `asr_skipped`
   gives the seconds skipped (at most one of these two reports every 5 minutes per channel). After
-  `stop`, transcription goes on for at most 4 s, then the speech still waiting is reported the same
-  way, before `stopped`.
+  `stop`, transcription goes on for at most 4 s, then the speech still waiting is reported with
+  `asr_skipped` too, before `stopped`.
 - `stopped` is sent at most 4.5 s after `stop` (the core waits 5 s). A session still draining then
-  sends a recoverable `asr_failed` saying its last sentences may be missing, no `segment` after
-  `stopped`, and goes on writing its audio; `diarize`, `retranscribe` and `shutdown` wait for it.
+  sends a recoverable `asr_skipped` saying its last sentences may be missing, no `segment` after
+  `stopped`, and goes on writing its audio; `diarize`, `retranscribe`, `transcribe_file` and `shutdown`
+  wait for it.
 - A missing voice detection model (Silero) never delays recording: an energy-based detection is
   used until it is downloaded, with the transcription model.
 
@@ -2442,7 +2500,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `keep_extract_suggestion` | `id: number, title?: string` (empty or absent: the suggestion's title; same bounds as `create_extract`'s) | `Extract`: the suggestion's sentences still in the transcript saved as an extract, as `create_extract` would; the suggestion is gone. Refused, nothing written: an unknown suggestion (« extrait suggéré introuvable »), one whose passage is no longer in the transcript, a confidential meeting. `steno://meetings` follows |
 | `dismiss_extract_suggestion` | `id: number` | `null`: the suggestion is deleted, nothing else changes. Refused for an unknown one. `steno://meetings` follows |
 | `regenerate_report` | `id` | `null` (a summary waiting for the agent's quota starts at once instead of being queued twice) |
-| `get_meeting_context` | `id` | `MeetingContext` `{meeting_id, resumable_until, text, template, files: ContextFile[], report_at, inherited_template, inherited_source, series?, series_title?, series_project_id?}` (without the documents' text; `resumable_until`: UTC time until which `resume_stopped_meeting` accepts this meeting, else `null`; `report_at`: UTC time when writing starts if it is still waiting; without a format of its own, `inherited_template` is the project's format (`inherited_source = "project"`), else the last meeting with the same title's (`"title"`); `series`: calendar series of the recurring event the meeting comes from, its title, and the project the series is linked to; `quota`: `QuotaWait {kind: "report" \| "correlate", agent, until}` when the summary or the correlation waits for the agent's quota, `until` being the next try in UTC, `report_at` is then `null`; `in_progress: ("report" \| "correlate")[]`: the summary and the correlation being written or queued to start now, not those waiting for `report_at` or `quota`; `report` also while a summary asked for waits for the diarization (the report tab shows them in progress whatever tab was open when they were asked); `failure`: `JobFailure {kind: "report" \| "correlate", error}` when the meeting's last summary or correlation failed, `error` in the user's language (500 characters at most), `null` once a newer one is queued; `recorded_here`: `RecordedHere {text: "waiting" \| "writing" \| "failed" \| "written", error, cut_at_s, no_space, no_voices}` for a meeting this phone recorded, else `null`: where its text is (`waiting`: for another meeting's, for the end of the one being recorded, or for what writes it to be there), why it failed, and the last second kept when the recording did not end by the user's hand: `no_space` when the phone was full, else the app was stopped in the middle of it; `no_voices`: the text is written, but who says what could not be told); `language`: the language chosen for its text (`set_live_language`), else `null`. A `steno://meetings` follows the end of every summary and correlation, whatever the outcome |
+| `get_meeting_context` | `id` | `MeetingContext` `{meeting_id, resumable_until, text, template, files: ContextFile[], report_at, inherited_template, inherited_source, series?, series_title?, series_project_id?}` (without the documents' text; `resumable_until`: UTC time until which `resume_stopped_meeting` accepts this meeting, else `null`; `report_at`: UTC time when writing starts if it is still waiting; without a format of its own, `inherited_template` is the project's format (`inherited_source = "project"`), else the last meeting with the same title's (`"title"`); `series`: calendar series of the recurring event the meeting comes from, its title, and the project the series is linked to; `quota`: `QuotaWait {kind: "report" \| "correlate", agent, until}` when the summary or the correlation waits for the agent's quota, `until` being the next try in UTC, `report_at` is then `null`; `in_progress: ("report" \| "correlate")[]`: the summary and the correlation being written or queued to start now, not those waiting for `report_at` or `quota`; `report` also while a summary asked for waits for the diarization (the report tab shows them in progress whatever tab was open when they were asked); `failure`: `JobFailure {kind: "report" \| "correlate", error}` when the meeting's last summary or correlation failed, `error` in the user's language (500 characters at most), `null` once a newer one is queued; `recorded_here`: `RecordedHere {text: "waiting" \| "writing" \| "failed" \| "written", error, cut_at_s, no_space, no_voices}` for a meeting this phone recorded, or one whose text this computer writes from its recording (§1), else `null`: where its text is (`waiting`: for another meeting's, for the end of the one being recorded, or for what writes it to be there), why it failed or could not be written yet, and the last second kept when the recording did not end by the user's hand: `no_space` when the phone was full, else the app was stopped in the middle of it; `no_voices`: the text is written, but who says what could not be told); `language`: the language chosen for its text (`set_live_language`), else `null`. A `steno://meetings` follows the end of every summary and correlation, whatever the outcome |
 | `set_meeting_context` | `id, text, template?` | `MeetingContext` (`template`: a format's id, `null` = the settings' default format; one these settings do not know is refused, unless the meeting already has it: another computer's, §10) |
 | `add_context_file` | `id, name, data` (content in base64, 20 MB max) | `ContextFile` `{id, meeting_id, name, kind, size, chars, truncated, added_at}`: text extracted when added (PDF — an encrypted one is refused: its size once decompressed cannot be checked —, xlsx/ods (read cell by cell) — legacy binary `.xls` is refused: save it as `.xlsx` —, csv, docx/odt/rtf/html read in Rust — `textutil` first on macOS —, doc through `antiword` or `catdoc` on Linux, md/txt/json…), 60,000 characters kept. Text files and HTML are read as UTF-8 (a byte order mark dropped), UTF-16 with a byte order mark, or Windows-1252 when they are not UTF-8; an HTML file's `charset` declared in its first kilobyte (UTF-8, Windows-1252, ISO-8859-1) is honoured. Bounded memory: a document that would decompress to more than 200 MB (zip archive, or all the streams of a PDF) is refused, and text beyond 16 MB before tidying is cut (`truncated`) |
 | `delete_context_file` | `fileId` | `null` (like any context change: pushes a pending summary back by at least 30 s) |
@@ -2450,7 +2508,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `report_now` | `id` | `null`: "Write now": a summary waiting for the context delay starts at once, and one is queued when none is (as by `regenerate_report`, following the diarization if it is not over; nothing while one is being written); "Try again now": a summary, or else a correlation, waiting for the agent's quota starts at once |
 | `take_stop_prompt` | — | `string \| null`: the id of the meeting whose window after a stop is to be shown, once (§1); `null` when there is none, or the meeting is gone or confidential by now |
 | `resume_stopped_meeting` | `{ id }` | `Meeting`: listens to a stopped meeting again, only while `MeetingContext.resumable_until` is set (§1 "Resuming a stopped meeting"); main window only in the app |
-| `retry_transcription` | `id` | `null`: a phone writes the text of a meeting it recorded again, from its recording, after it failed; refused when it did not (always on a computer). `steno://meetings` follows |
+| `retry_transcription` | `id` | `null`: writes the text of a meeting again, from its recording, after it failed, or now when it was put off (`recorded_here.error` while `waiting`); refused otherwise, as for any meeting written while it was listened to. `steno://meetings` follows |
 | `get_update_status` | — | `UpdateStatus` `{current, latest, available, url, notes, published_at, checked_at, state, message, source_dir, can_install, prebuilt_fallback, log_path}`; `state`: `idle \| checking \| installing \| installed \| error`. `installed` (waiting for a restart) lasts until Sténo restarts: later checks, failed ones included, keep it and its message (only `latest`, `available`, `url`, `notes`, `published_at`, `checked_at` are refreshed), and the automatic install does not run again. On Windows, `error` also says, half a minute after a start, that the version to be installed when Khairan last closed was not; the automatic install then waits for the next check |
 | `check_update` | — | `UpdateStatus` after reading the latest published version (public GitHub API, no authentication) |
 | `install_update` | `prebuilt?: boolean` | `null`: starts the update in the background: from source (tag `v<version>`, fast-forward on `main` or detached tag, then `make install`, run at low priority: `nice -n 19`, plus `ionice -c 3` on Linux; a clone already on that version is refused, unless its last build of that release commit did not finish (failed or interrupted): it is then built again) if Sténo was built here, otherwise the verified prebuilt version (embedded `scripts/install.sh`; on Windows, the core downloads the NSIS installer and checks `SHA256SUMS.sig` and its hash itself, then keeps it for `restart_app` or "Quit": `state` becomes `installed` before the files are replaced). Refused during a meeting. From source is never possible on Windows. Source blocked (changes, another branch, missing tools): refused, except `prebuilt: true` when `UpdateStatus.prebuilt_fallback` (the user confirmed the replacement by the prebuilt version). Progress through `steno://update` |

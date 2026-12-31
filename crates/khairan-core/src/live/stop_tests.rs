@@ -185,7 +185,7 @@ async fn diarization_remembers_a_summary_left_on_request() {
         std::fs::OpenOptions::new().append(true).open(dir.join("them.wav")).unwrap().write_all(&[1, 0, 2, 0]).unwrap();
         recording::repair_interrupted_recordings(&dir);
 
-        session.after_end(&m, true, false).unwrap();
+        session.after_end(&m, session::Ended { by_user: true, ..Default::default() }).unwrap();
         let jobs = core.db().pending_jobs().unwrap();
         let job = jobs.iter().find(|j| j.kind == JobKind::Diarize).unwrap();
         assert_eq!(job.payload.get("on_request").and_then(serde_json::Value::as_bool).unwrap_or(false), on_request, "{ask} {auto}");

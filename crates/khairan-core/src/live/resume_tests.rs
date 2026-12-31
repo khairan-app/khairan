@@ -254,8 +254,7 @@ async fn resuming_with_or_without_the_recording() {
 }
 
 /// The token of what follows a meeting's end is forgotten once the meeting can no longer be
-/// resumed, without cancelling the work holding it; within the window it is kept, and resuming
-/// still cancels it.
+/// resumed and no work holds it; within the window it is kept, and resuming still cancels it.
 #[tokio::test]
 async fn post_meeting_tokens_are_dropped_after_the_window() {
     let core = core();
@@ -273,9 +272,14 @@ async fn post_meeting_tokens_are_dropped_after_the_window() {
     ended_minutes_ago(&core, &old.id, 16);
     core.db().with(|c| c.execute("DELETE FROM meetings WHERE id=?1", [&gone.id])).unwrap();
     ended_minutes_ago(&core, &recent.id, 14);
+    let mut left = vec![old.id.clone(), recent.id.clone()];
+    left.sort();
+    core.inner.post_meeting_work(&recent.id);
+    assert_eq!(core.inner.post_meeting_tokens(), left, "its deletion still stops the work that goes on");
+    assert!(!old_work.is_cancelled());
+    drop(old_work);
     core.inner.post_meeting_work(&recent.id);
     assert_eq!(core.inner.post_meeting_tokens(), std::slice::from_ref(&recent.id));
-    assert!(!old_work.is_cancelled(), "a job still holding it is not stopped");
 
     session.resume_meeting(&recent.id).await.unwrap();
     assert!(recent_work.is_cancelled(), "resumed within the window");

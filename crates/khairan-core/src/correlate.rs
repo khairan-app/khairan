@@ -159,7 +159,7 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
         ..AgentCall::new(Some(&meeting), Tier::Search, prompt)
     };
     let scope = call.scope();
-    let res = inner.run_agent_with(call, superseded.clone()).await;
+    let res = inner.run_agent_with(call, superseded.as_ref().clone()).await;
     if superseded.is_cancelled() {
         return Ok(());
     }

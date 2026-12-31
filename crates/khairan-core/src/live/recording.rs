@@ -158,25 +158,36 @@ pub(super) fn has_sound(path: &Path) -> bool {
 }
 
 /// Whether `path` is one of our recordings whose header declares at least one sample, so a
-/// standard WAV reader gets audio from it. A missing file is not reported; any other failure is.
+/// standard WAV reader gets audio from it.
 pub(super) fn has_readable_wav(path: &Path) -> bool {
+    sizes(path).is_some_and(|(_, declared)| declared > 0)
+}
+
+/// Whether `path` is one of our recordings and holds sound, even when its header does not say so yet: the sidecar of a slow
+/// computer may still be writing it, and waits for the end of it before it reads one.
+pub(super) fn holds_samples(path: &Path) -> bool {
+    sizes(path).is_some_and(|(there, _)| there > 0)
+}
+
+/// The [`data_sizes`] of the recording at `path`. A missing file is not reported; any other failure is.
+fn sizes(path: &Path) -> Option<(u32, u32)> {
     let mut file = match open_recording(path, false) {
         Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
             tracing::warn!("recording {} not opened: {e}", log_name(path));
-            return false;
+            return None;
         }
     };
     match data_sizes(&mut file) {
-        Ok(Some((_, declared))) => declared > 0,
+        Ok(Some(sizes)) => Some(sizes),
         Ok(None) => {
             tracing::warn!("recording {} is not a complete 16 kHz mono PCM WAV: not used", log_name(path));
-            false
+            None
         }
         Err(e) => {
             tracing::warn!("recording {} not read: {e:#}", log_name(path));
-            false
+            None
         }
     }
 }
@@ -188,6 +199,19 @@ pub(crate) fn open_samples(path: &Path) -> Option<(File, u32)> {
     let (_, declared) = data_sizes(&mut file).ok().flatten()?;
     file.seek(SeekFrom::Start(44)).ok()?;
     Some((file, declared / 2))
+}
+
+/// Puts silence in the recording at `path` over each of `spans`, in seconds.
+pub(super) fn silence(path: &Path, spans: &[(f64, f64)]) -> Result<()> {
+    let mut file = open_recording(path, true)?;
+    let end = f64::from(sample_count(&mut file)?.unwrap_or(0));
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "between 0 and `end`")]
+    let sample = |seconds: f64| (seconds * RATE).round().clamp(0.0, end) as u64;
+    for (from, to) in spans.iter().map(|(t0, t1)| (sample(*t0), sample(*t1))) {
+        file.seek(SeekFrom::Start(44 + from * 2))?;
+        std::io::copy(&mut std::io::repeat(0).take(to.saturating_sub(from) * 2), &mut file)?;
+    }
+    Ok(())
 }
 
 /// When sound was last added to the recording in `dir`.
@@ -207,6 +231,20 @@ pub(super) fn mark_recorded_from(dir: &Path, seconds: f64) -> std::io::Result<()
 /// 0 unless [`mark_recorded_from`] said otherwise.
 pub(crate) fn recorded_from(dir: &Path) -> f64 {
     std::fs::read_to_string(dir.join(RECORDED_FROM)).ok().and_then(|s| s.trim().parse().ok()).filter(|s: &f64| s.is_finite()).unwrap_or(0.0)
+}
+
+/// File of a meeting's audio folder saying that something said in it may be in its recording only. It goes with the folder.
+const UNWRITTEN: &str = "unwritten";
+
+/// Read only after a crash: a meeting goes on without it.
+pub(super) fn mark_unwritten(dir: &Path) {
+    if let Err(e) = std::fs::write(dir.join(UNWRITTEN), "") {
+        tracing::warn!("{} does not say that the text of its meeting may lack something: {e}", dir.display());
+    }
+}
+
+pub(super) fn is_unwritten(dir: &Path) -> bool {
+    dir.join(UNWRITTEN).exists()
 }
 
 /// File of a meeting's audio folder noting, as it happens, what the recording does not say by
@@ -258,10 +296,23 @@ pub(super) fn note_aside(dir: &Path, at: f64, on: bool) -> std::io::Result<()> {
     note(dir, &JournalLine { at: if on { at } else { at + STILL_ASIDE_S }, opened: None, aside: Some(on) })
 }
 
+/// The lines of a journal. One that cannot be read (cut by a crash, where the recording stops too) or is of a later kind is
+/// passed over.
+fn journal_lines(text: &[u8]) -> Vec<JournalLine> {
+    let read = |line: &str| serde_json::from_str::<JournalLine>(line).ok().filter(|l| l.at.is_finite() && l.at >= 0.0);
+    String::from_utf8_lossy(text).lines().filter_map(read).collect()
+}
+
+/// When each part of the recording in `dir` started: its second, and the time of day.
+pub(super) fn openings(dir: &Path) -> Vec<(f64, jiff::ZonedDateTime)> {
+    let text = std::fs::read(dir.join(JOURNAL)).unwrap_or_default();
+    let opened = |l: &JournalLine| Some((l.at, khairan_protocol::parse_rfc3339(l.opened.as_deref()?)?));
+    journal_lines(&text).iter().filter_map(opened).collect()
+}
+
 /// The asides the journal of `dir` notes, as `[start, end]` in seconds of the recording. One with
-/// no end lasts until the next part of the recording starts, or for ever. A line that cannot be
-/// read (cut by a crash, where the recording stops too) or is of a later kind is passed over. In
-/// doubt, silence: a journal that is there and cannot be read is one aside over everything.
+/// no end lasts until the next part of the recording starts, or for ever. In doubt, silence: a
+/// journal that is there and cannot be read is one aside over everything.
 pub(crate) fn aside_spans(dir: &Path) -> Vec<[f64; 2]> {
     let text = match std::fs::read(dir.join(JOURNAL)) {
         Ok(text) => text,
@@ -273,11 +324,7 @@ pub(crate) fn aside_spans(dir: &Path) -> Vec<[f64; 2]> {
     };
     let mut spans = Vec::new();
     let mut since: Option<f64> = None;
-    for line in String::from_utf8_lossy(&text).lines() {
-        let Ok(line) = serde_json::from_str::<JournalLine>(line) else { continue };
-        if !(line.at.is_finite() && line.at >= 0.0) {
-            continue;
-        }
+    for line in journal_lines(&text) {
         if line.aside == Some(true) {
             since.get_or_insert(line.at);
         } else if (line.aside == Some(false) || line.opened.is_some())

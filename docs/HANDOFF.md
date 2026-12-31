@@ -157,7 +157,8 @@ Key points:
   Contract: `docs/contracts.md` §10.
 - **Meeting lifecycle**:
   1. `start_meeting` (manual) → `Start` to the sidecar → segments → echo suppression → wake word (`me` channel only) → requests;
-  2. `stop_meeting` (manual or « arrête l'écoute », "stop listening") → `diarize` job (if audio) then `report`;
+  2. `stop_meeting` (manual or « arrête l'écoute », "stop listening") → `diarize` job (if audio) then `report`; what was said
+     before the live model was there (a first meeting) is written from the recording first (`live/from_recording.rs`);
   3. then `correlate` if the mode is `auto` and the meeting is not excluded;
   4. audio is deleted according to the retention policy; when the meeting keeps its audio (D-004), the two recordings are first mixed (microphone silent during asides, private sentences cut) into one compact file in `audio/` (`meeting_audio.rs`).
 
