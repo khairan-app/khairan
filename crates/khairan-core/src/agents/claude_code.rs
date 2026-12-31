@@ -33,6 +33,10 @@ fn check_outcome(out: &ProcOutput, parser: &StreamParser) -> Result<()> {
 const BIN: &str = "claude";
 const API_KEY_ENV: &[&str] = &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 
+/// Claude Code's own tools that are refused by name, besides being left out of `--tools`: in
+/// `--disallowedTools`, in the settings of the run and in those of its folder.
+const REFUSED_TOOLS: [&str; 8] = ["Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "PowerShell"];
+
 #[derive(Default)]
 pub(crate) struct ClaudeCode;
 
@@ -59,7 +63,7 @@ fn run_settings_for(req: &RunRequest, exec_form: bool) -> Result<Value> {
     };
     Ok(json!({
         "permissions": {
-            "deny": ["Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task"],
+            "deny": REFUSED_TOOLS,
         },
         "disableAllHooks": false,
         "hooks": {
@@ -162,8 +166,16 @@ fn git_bash_in(over: Option<PathBuf>, git: Option<PathBuf>, roots: &[PathBuf], e
         .map_or(GitBash::Missing, GitBash::Found)
 }
 
+/// `CLAUDE_CODE_USE_POWERSHELL_TOOL` for a run: the tool is turned off, except on Windows without
+/// Git Bash. Claude Code (seen with 2.1.358) does not start there without a shell tool, even for a
+/// run that has no tool. Turned on, PowerShell stays refused: it is not among the tools given
+/// (`--tools`), it is one of [`REFUSED_TOOLS`], and the policy's hook refuses it.
+fn powershell_tool(windows: bool, bash: impl FnOnce() -> GitBash) -> &'static str {
+    if windows && !matches!(bash(), GitBash::Found(_)) { "1" } else { "0" }
+}
+
 /// `steno doctor` row for Git Bash (Windows): without it, Claude Code has no shell to search
-/// with, since Khairan turns its PowerShell tool off.
+/// with, since Khairan refuses its PowerShell tool.
 pub(crate) fn git_bash_item(lang: &str) -> crate::doctor::DoctorItem {
     let tr = |fr: &str, en: &str| crate::i18n::tr(lang, fr, en);
     let fix = tr(
@@ -246,7 +258,7 @@ pub(crate) fn build_args(req: &RunRequest, settings_path: &Path, policy: &ReadOn
             // No `--allowedTools`: the policy hook approves each call, so that without it
             // commands and connector tools stay refused by `dontAsk`.
             a.push("--disallowedTools".into());
-            a.extend(["Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task"].map(String::from));
+            a.extend(REFUSED_TOOLS.map(String::from));
             if connectors.is_empty() {
                 a.push("--strict-mcp-config".into());
                 a.push("--mcp-config".into());
@@ -315,9 +327,10 @@ impl StreamParser {
                         && c.get("is_error").and_then(|e| e.as_bool()) == Some(true)
                     {
                         let content = c.get("content").map(|x| x.to_string()).unwrap_or_default();
-                        if (content.contains("Khairan") || content.to_lowercase().contains("permission") || content.contains("denied"))
-                            && let Some(name) = c.get("tool_use_id").and_then(|i| i.as_str()).and_then(|i| self.tool_ids.get(i))
-                        {
+                        // Refused by the policy, by Claude Code, or not among the tools of the run.
+                        let not_run = ["Khairan", "denied", "No such tool available"].iter().any(|w| content.contains(w))
+                            || content.to_lowercase().contains("permission");
+                        if not_run && let Some(name) = c.get("tool_use_id").and_then(|i| i.as_str()).and_then(|i| self.tool_ids.get(i)) {
                             self.denied.push(name.clone());
                         }
                     }
@@ -478,7 +491,7 @@ impl AgentAdapter for ClaudeCode {
         std::fs::create_dir_all(&dir)?;
         let s = json!({
             "permissions": {
-                "deny": ["Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task"],
+                "deny": REFUSED_TOOLS,
                 "defaultMode": "dontAsk"
             }
         });
@@ -497,10 +510,9 @@ impl AgentAdapter for ClaudeCode {
         }
         let mut cmd = crate::paths::async_command(bin);
         cmd.args(&args).current_dir(&req.run_dir);
-        // No PowerShell tool (on by default on Windows for some sign-ins): it is outside the
-        // `--tools` allowlist anyway, so this only makes the refusal explicit. Set on every
-        // system: a user's `CLAUDE_CODE_USE_POWERSHELL_TOOL=1` turns it on elsewhere too.
-        cmd.env("CLAUDE_CODE_USE_POWERSHELL_TOOL", "0");
+        // Set on every system: a user's `CLAUDE_CODE_USE_POWERSHELL_TOOL=1` turns the tool on
+        // elsewhere too.
+        cmd.env("CLAUDE_CODE_USE_POWERSHELL_TOOL", powershell_tool(cfg!(windows), git_bash));
         strip_env(&mut cmd, req.allow_api_key, self.api_keys());
         let mut parser = StreamParser::default();
         let ev = events.clone();
@@ -686,6 +698,41 @@ mod tests {
         }
     }
 
+    /// The real Claude Code on Windows without Git Bash: it does not start with its PowerShell tool
+    /// turned off, not even for a run that has no tool.
+    #[test]
+    fn claude_code_starts_on_windows_without_git_bash() {
+        assert_eq!(powershell_tool(true, || GitBash::Missing), "1");
+        assert_eq!(powershell_tool(true, || GitBash::BadOverride(PathBuf::from(r"C:\nowhere\bash.exe"))), "1");
+        assert_eq!(powershell_tool(true, || GitBash::Found(PathBuf::from(r"C:\Git\bin\bash.exe"))), "0");
+        assert_eq!(powershell_tool(false, || unreachable!("only Windows needs Git Bash")), "0");
+    }
+
+    /// Turned on or not, the PowerShell tool is refused: never among the tools of a run, and named
+    /// among the refused ones in its arguments, its settings and those of its folder.
+    #[tokio::test]
+    async fn powershell_is_refused_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let refused = json!(["Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "PowerShell"]);
+        let mut policy = ReadOnlyPolicy::no_tools();
+        policy.allow_skills = true;
+        for tools in [ToolAccess::None, ToolAccess::ReadOnly { connectors: vec![] }] {
+            let r = req(tools);
+            let args = build_args(&r, Path::new("/tmp/s.json"), &policy);
+            let given = args.windows(2).find(|w| w[0] == "--tools").map(|w| w[1].clone()).unwrap();
+            assert!(!given.contains("PowerShell"), "{given}");
+            if let Some(at) = args.iter().position(|a| a == "--disallowedTools") {
+                assert_eq!(json!(args[at + 1..=at + 8]), refused);
+            } else {
+                assert_eq!(given, "", "only a run without tools does without the list");
+            }
+            assert_eq!(run_settings_for(&r, true).unwrap()["permissions"]["deny"], refused);
+        }
+        ClaudeCode.apply_policy(&policy, dir.path()).await.unwrap();
+        let folder: Value = serde_json::from_slice(&std::fs::read(dir.path().join(".claude/settings.json")).unwrap()).unwrap();
+        assert_eq!(folder["permissions"]["deny"], refused);
+    }
+
     #[test]
     fn project_folder_of_a_run() {
         assert_eq!(
@@ -772,6 +819,23 @@ mod tests {
         assert_eq!(p.result.as_deref(), Some("TL;DR: trouvé."));
         assert_eq!(p.executed_tools(), vec!["mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql"]);
         assert_eq!(p.denied, vec!["mcp__slack__send_message"]);
+    }
+
+    /// Claude Code answers by itself the call of a tool that the run does not have: nothing ran.
+    #[test]
+    fn a_tool_the_run_does_not_have_was_not_used() {
+        let mut p = StreamParser::default();
+        for l in [
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"PowerShell","input":{}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"<tool_use_error>Error: No such tool available: PowerShell. PowerShell is disabled for this session, in subagents as well as here.</tool_use_error>"}]}}"#,
+            // This one ran, and did not find its file.
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"<tool_use_error>File does not exist.</tool_use_error>"}]}}"#,
+        ] {
+            p.line(l);
+        }
+        assert_eq!(p.executed_tools(), vec!["Read"]);
+        assert_eq!(p.denied, vec!["PowerShell"]);
     }
 
     #[test]

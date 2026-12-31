@@ -653,6 +653,8 @@ fn outils_integres() {
     assert!(matches!(p.decide("Read", &json!({"file_path": "/etc/passwd"}), d.path()), Decision::Deny(_)));
     assert!(matches!(p.decide("Write", &json!({"file_path": f}), d.path()), Decision::Deny(_)));
     assert!(matches!(p.decide("WebFetch", &json!({"url": "https://x"}), d.path()), Decision::Deny(_)));
+    // Claude Code's other shell on Windows: refused whatever the command, even one that Bash may run.
+    assert!(matches!(p.decide("PowerShell", &json!({"command": "git log"}), d.path()), Decision::Deny(_)));
     assert_eq!(p.decide("Grep", &json!({"pattern": "creneau"}), d.path()), Decision::Allow);
     assert_eq!(p.decide("Grep", &json!({"pattern": "a..b"}), d.path()), Decision::Allow, "regex, not a path");
     let mut none = p.clone();

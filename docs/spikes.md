@@ -480,7 +480,8 @@ refused (fail closed), with one real hole to close before shipping: an NTFS alte
 letters, `\\?\` and MSYS paths, UNC and device names, case-insensitive roots, `:` refused after the
 drive) is the biggest item of this area. Done in #966: `policy/winpath.rs` and `docs/adapters.md`; its
 tests run in CI's `windows` job. Done in #967: the hook in exec form on Windows (Claude
-Code 2.1.295 or later required), `CLAUDE_CODE_USE_POWERSHELL_TOOL=0`, the Git Bash check in
+Code 2.1.295 or later required), `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` (`1` without Git Bash since
+2.1.1, or Claude Code does not start: `docs/adapters.md`), the Git Bash check in
 `khairan doctor`, and Codex off on Windows (`docs/adapters.md` gives each CLI's Windows status).
 The acceptance tests run on Windows with the fake CLIs (CI's `windows` job). Still to do: `khairan doctor --live` with
 an account for each CLI.

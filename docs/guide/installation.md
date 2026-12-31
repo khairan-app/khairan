@@ -319,9 +319,10 @@ icons behind the **^** arrow: drag Khairan's out of there to keep it in sight.
 **AI agent.** Claude Code 2.1.295 or later is supported. To install it, in PowerShell:
 `irm https://claude.ai/install.ps1 | iex`, then run `claude` once to sign in. With
 [Git for Windows](https://git-scm.com/download/win), it can also run the read-only commands Khairan
-allows; without it, it still reads and searches your files. Codex and the custom command are turned
-off on Windows, where Khairan cannot guarantee yet that they only read
-([`docs/adapters.md`](../adapters.md)). The local AI works as elsewhere.
+allows; without it, it still reads and searches your files. Up to version 2.1.1, install it: Claude
+Code refuses to start for Khairan otherwise. Codex and the custom command are turned off on Windows,
+where Khairan cannot guarantee yet that they only read ([`docs/adapters.md`](../adapters.md)). The
+local AI works as elsewhere.
 
 **A call in the Teams app.** Windows does not let another app listen to such a call alone, so Khairan
 transcribes everything that the same audio output plays: notifications, music and other apps
