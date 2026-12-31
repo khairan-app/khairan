@@ -1259,8 +1259,8 @@ static TABLE: &[(&str, &str)] = &[
         "No video call app is monitored: only the microphone is recorded, not the other participants.",
     ),
     (
-        "Seul votre micro est transcrit pour l'instant : aucun son ne vient de {}. Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription.",
-        "Only your microphone is transcribed for now: no sound comes from {}. The other participants will be too, as soon as they are heard. If the call is in another app (your browser, for example), tick it in Settings → Audio & transcription.",
+        "Seul votre micro est transcrit pour l'instant : aucun son ne vient de {}. Les autres participants le seront dès qu'on les entendra. Appel dans une autre app (un navigateur…) ? Cochez-la dans Réglages → Audio & transcription.",
+        "Only your microphone is transcribed for now: no sound comes from {}. The other participants will be too, as soon as they are heard. Call in another app (a browser…)? Tick it in Settings → Audio & transcription.",
     ),
     (
         "Accès à l'audio système refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Enregistrement audio du système.",
@@ -1730,11 +1730,22 @@ pub(crate) mod tests {
             "Micro « Casque USB » introuvable : micro par défaut utilisé.",
             "Le micro choisi n'est pas branché : micro par défaut utilisé.",
             "Micro indisponible pour le test : device in use",
-            "Seul votre micro est transcrit pour l'instant : aucun son ne vient de Microsoft Teams, Slack. Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription.",
+            "Seul votre micro est transcrit pour l'instant : aucun son ne vient de Microsoft Teams, Slack. Les autres participants le seront dès qu'on les entendra. Appel dans une autre app (un navigateur…) ? Cochez-la dans Réglages → Audio & transcription.",
             "Aucune app de visio n'est surveillée : seul le micro est capté, pas le son des participants.",
         ] {
             assert_translated(fr);
         }
+    }
+
+    /// Cut to what the core keeps of a message, one that names many apps would no longer be known, and be shown in French.
+    #[test]
+    fn a_message_that_names_every_app_is_kept_whole() {
+        let (fr, _) = TABLE.iter().find(|(fr, _)| fr.contains("aucun son ne vient de {}")).unwrap();
+        let message = fr.replace("{}", &"é".repeat(khairan_protocol::APP_LIST_MAX_CHARS));
+        let sent = crate::sidecar::SidecarEvent::Error { code: "no_app_sound".into(), message: message.clone(), recoverable: true };
+        let crate::sidecar::SidecarEvent::Error { message: kept, .. } = crate::sidecar::checked(sent) else { panic!("not an error") };
+        assert_eq!(kept, message);
+        assert_translated(&kept);
     }
 
     #[test]

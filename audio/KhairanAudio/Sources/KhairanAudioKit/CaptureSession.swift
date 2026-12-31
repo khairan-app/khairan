@@ -19,9 +19,16 @@ struct TapSource: Equatable {
 
     static let empty = TapSource(appNames: [], processes: [])
 
+    /// The names of the apps, the first ones only when a message would not hold them all: the core cuts a longer message
+    /// (`APP_LIST_MAX_CHARS` and `ERROR_MESSAGE_MAX_CHARS`, `khairan-protocol`).
     var label: String {
-        appNames.isEmpty ? "aucune app" : appNames.joined(separator: ", ")
+        let names = appNames.isEmpty ? "aucune app" : appNames.joined(separator: ", ")
+        guard names.count > Self.maxLabelLength else { return names }
+        let first = names.prefix(Self.maxLabelLength - 1)
+        return (first.range(of: ", ", options: .backwards).map { first[..<$0.lowerBound] } ?? first) + "…"
     }
+
+    private static let maxLabelLength = 72
 }
 
 @available(macOS 14.2, *)
@@ -196,7 +203,8 @@ final class CaptureSession {
             // delivers silence: ask TCC first so the user learns why "them" stays empty. The tap
             // is created anyway: if the answer is wrong (private API), real audio proves it and
             // `handleTapSamples` records the permission as granted.
-            if permissions.currentSystemAudio() == .denied {
+            let denied = permissions.currentSystemAudio() == .denied
+            if denied {
                 Log.warn("system audio access denied (TCC): the tap will only receive silence")
                 permissions.setSystemAudio(.denied)
                 reportError(.systemAudioDenied, Self.systemAudioDeniedMessage, recoverable: false)
@@ -216,9 +224,9 @@ final class CaptureSession {
                 if initial.appNames.isEmpty {
                     let message = "Aucune app de visio n'est surveillée : seul le micro est capté, pas le son des participants."
                     reportError(.tapFailed, message, recoverable: true)
-                } else {
+                } else if !denied {
                     // The words of the two other sidecars, which the core translates (`i18n_messages.rs`).
-                    let message = "Seul votre micro est transcrit pour l'instant : aucun son ne vient de \(initial.label). Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription."
+                    let message = "Seul votre micro est transcrit pour l'instant : aucun son ne vient de \(initial.label). Les autres participants le seront dès qu'on les entendra. Appel dans une autre app (un navigateur…) ? Cochez-la dans Réglages → Audio & transcription."
                     reportError(.noAppSound, message, recoverable: true)
                 }
             }

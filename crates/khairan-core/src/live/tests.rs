@@ -1223,7 +1223,7 @@ async fn an_app_that_could_not_be_captured_is_no_failure_once_the_output_is() {
 }
 
 /// What the sidecars send at `start` when nothing can be captured from the call apps yet.
-const NO_APP_YET: &str = "Seul votre micro est transcrit pour l'instant : aucun son ne vient de Zoom. Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription.";
+const NO_APP_YET: &str = "Seul votre micro est transcrit pour l'instant : aucun son ne vient de Zoom. Les autres participants le seront dès qu'on les entendra. Appel dans une autre app (un navigateur…) ? Cochez-la dans Réglages → Audio & transcription.";
 
 /// Listening started before the call: nothing failed, so the user is told of it as of the rest, until the others are heard.
 #[tokio::test]
@@ -1274,6 +1274,20 @@ async fn what_is_told_of_the_others_is_only_the_last_thing_that_happened() {
     assert_eq!(told(), (Some(OUTPUT_CAPTURED.into()), None));
     sentence_at(&mut session, "them", 8.0, "The synthetic call goes on", false).await;
     assert_eq!(told(), (Some(OUTPUT_CAPTURED.into()), None), "the whole output is still transcribed");
+}
+
+/// macOS, the call app opens and the system refuses its sound: nobody will be heard until the user allows it, whatever was
+/// promised at the start.
+#[tokio::test]
+async fn a_refused_permission_takes_the_place_of_what_was_told_at_the_start() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    let denied = "Accès à l'audio système refusé.";
+    start_without_sidecar(&mut session).await;
+    session.on_event(sidecar_error("no_app_sound", NO_APP_YET, true)).await;
+    session.on_event(sidecar_error("system_audio_denied", denied, false)).await;
+    let live = core.live_state();
+    assert_eq!((live.capture_notice, live.last_error.as_deref()), (None, Some(denied)));
 }
 
 /// What failed in a meeting says nothing of the next one, whose capture tells its own failures.

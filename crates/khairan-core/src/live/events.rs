@@ -188,7 +188,8 @@ impl Session {
                 // Of the others' sound, only the last thing told still holds: the app that could not be captured is heard with
                 // all that the output plays, or the one that was silent is there and cannot be captured.
                 match code.as_str() {
-                    "output_captured" => self.tell_of_the_others(None),
+                    // A permission that is refused comes from macOS: nobody will be heard until it is given.
+                    "output_captured" | "system_audio_denied" => self.tell_of_the_others(None),
                     "no_app_sound" | "tap_failed" => self.tell_of_the_others(Some(message.clone())),
                     _ => {}
                 }

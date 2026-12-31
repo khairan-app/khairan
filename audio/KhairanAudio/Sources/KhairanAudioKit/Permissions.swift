@@ -19,6 +19,12 @@ import Foundation
 final class PermissionsTracker {
     private let lock = NSLock()
     private var systemAudio: PermissionValue = .unknown
+    private let preflight: () -> PermissionValue?
+
+    /// `preflight`: what the system answers for its sound, given by the tests instead of read from the computer they run on.
+    init(preflight: @escaping () -> PermissionValue? = SystemAudioTCC.preflight) {
+        self.preflight = preflight
+    }
 
     func snapshot() -> PermissionsSnapshot {
         PermissionsSnapshot(
@@ -31,7 +37,7 @@ final class PermissionsTracker {
 
     func currentSystemAudio() -> PermissionValue {
         // État réel lu auprès de TCC quand c'est possible (API privée, voir `SystemAudioTCC`).
-        if let v = SystemAudioTCC.preflight(), v != .unknown { return v }
+        if let v = preflight(), v != .unknown { return v }
         lock.lock()
         defer { lock.unlock() }
         return systemAudio

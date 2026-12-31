@@ -23,8 +23,6 @@ pub(crate) const MAX_SENTENCE_CHARS: usize = 20_000;
 const MAX_SPEAKER_LABEL_CHARS: usize = 60;
 /// Longest call-window title kept, in characters.
 const MAX_CALL_TITLE_CHARS: usize = 200;
-/// Longest error message of the sidecar kept, in characters.
-const MAX_ERROR_MESSAGE_CHARS: usize = 300;
 /// Longest identifier kept (error code, app, version, recognizer), in characters.
 const MAX_NAME_CHARS: usize = 64;
 /// Longest shortcut id kept in a `hotkey` event.
@@ -70,7 +68,7 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
         },
         SidecarEvent::Error { code, message, recoverable } => SidecarEvent::Error {
             code: single_line(&code, MAX_NAME_CHARS),
-            message: single_line(&message, MAX_ERROR_MESSAGE_CHARS),
+            message: single_line(&message, khairan_protocol::ERROR_MESSAGE_MAX_CHARS),
             recoverable,
         },
         SidecarEvent::Diarization { meeting_id, turns, voiceprints } => {
@@ -586,7 +584,7 @@ mod tests {
         assert_eq!(title(None), None);
         let teams = checked(SidecarEvent::TeamsCall { active: true, title: Some("Daily\r\nCYGNE".into()) });
         assert_eq!(teams, SidecarEvent::TeamsCall { active: true, title: Some("Daily CYGNE".into()) });
-        let message = format!("micro\nabsent\u{1b}[2J {}", "é".repeat(MAX_ERROR_MESSAGE_CHARS));
+        let message = format!("micro\nabsent\u{1b}[2J {}", "é".repeat(khairan_protocol::ERROR_MESSAGE_MAX_CHARS));
         let SidecarEvent::Error { code, message, recoverable } =
             checked(SidecarEvent::Error { code: "device_missing\n".into(), message, recoverable: true })
         else {
@@ -594,7 +592,7 @@ mod tests {
         };
         assert_eq!((code.as_str(), recoverable), ("device_missing", true));
         assert!(message.starts_with("micro absent [2J éé") && message.ends_with("é…"), "{message}");
-        assert_eq!(message.chars().count(), MAX_ERROR_MESSAGE_CHARS + 1);
+        assert_eq!(message.chars().count(), khairan_protocol::ERROR_MESSAGE_MAX_CHARS + 1);
         let ready = checked(SidecarEvent::Ready { version: "0.1.0\n[steno] forged".into(), asr: "x".repeat(100) });
         assert_eq!(ready, SidecarEvent::Ready { version: "0.1.0 [steno] forged".into(), asr: format!("{}…", "x".repeat(MAX_NAME_CHARS)) });
         // Other events are kept as they are.

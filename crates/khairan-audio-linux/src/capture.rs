@@ -22,7 +22,7 @@ use khairan_audio_common::log;
 use khairan_audio_common::models::SpeechModels;
 use khairan_audio_common::protocol::Outgoing;
 pub(crate) use khairan_audio_common::session::{SessionConfig, SessionOutput};
-use khairan_audio_common::session::{SessionCore, lock, no_app_sound};
+use khairan_audio_common::session::{SessionCore, app_list, lock, no_app_sound};
 use khairan_protocol::ErrorCode;
 
 /// Ce qu'il faut capter sur le canal « them ».
@@ -34,7 +34,7 @@ pub(crate) struct TapTargets {
 
 impl TapTargets {
     pub(crate) fn label(&self) -> String {
-        if self.app_names.is_empty() { "aucune app".into() } else { self.app_names.join(", ") }
+        app_list(self.app_names.iter().map(String::as_str))
     }
 }
 
