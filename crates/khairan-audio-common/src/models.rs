@@ -869,6 +869,18 @@ impl SpeechModels {
         Self { inner: Arc::default(), loader, fetch_vad: || {} }
     }
 
+    /// A download in progress, which nothing ever ends.
+    #[cfg(test)]
+    pub(crate) fn downloading_forever() -> Self {
+        let models = Self::default();
+        {
+            let mut st = models.state();
+            st.loading = true;
+            st.downloading = true;
+        }
+        models
+    }
+
     fn state(&self) -> std::sync::MutexGuard<'_, ModelsState> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -948,6 +960,20 @@ impl SpeechModels {
         }
     }
 
+    /// Whether the transcription model is being downloaded, which takes minutes.
+    pub fn downloading(&self) -> bool {
+        let st = self.state();
+        st.loading && st.downloading
+    }
+
+    /// Waits until the model is loaded, or could not be. Unlike [`Self::recognizer`], loads nothing and
+    /// leaves a failure for the next caller to report.
+    pub fn wait_until_settled(&self) {
+        while self.state().loading {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Starts loading in the background. Called when listening starts: callers wait for the
     /// model again, even if the previous session's `stop` interrupted their wait.
     pub fn preload(&self) {
@@ -970,12 +996,12 @@ impl SpeechModels {
         }
     }
 
-    /// The recognizer for a wake-word test outside a session: like `start`, a new test tries
-    /// again a model that failed to load earlier (no network at the first download), instead
-    /// of failing at once with the cached error until a meeting is started.
-    pub fn recognizer_for_wake_test(&self) -> Result<Arc<Recognizer>, (String, bool)> {
+    /// For a wake-word test outside a session, as it begins: like `start`, a new test tries again
+    /// a model that failed to load earlier (no network at the first download), instead of failing
+    /// at once with the cached error until a meeting is started.
+    pub fn prepare_wake_test(&self) {
         self.retry_if_failed();
-        self.recognizer()
+        self.preload();
     }
 
     /// Après un échec (ex. pas de réseau au premier téléchargement), permet de réessayer.
@@ -1425,13 +1451,7 @@ mod tests {
 
     #[test]
     fn stop_releases_callers_waiting_for_a_model_download() {
-        let models = SpeechModels::default();
-        {
-            // A download in progress (no loading thread: nothing ever finishes it here).
-            let mut st = models.state();
-            st.loading = true;
-            st.downloading = true;
-        }
+        let models = SpeechModels::downloading_forever();
         let waiting = wait_for_recognizer(&models);
         assert!(waiting.recv_timeout(Duration::from_millis(200)).is_err(), "waits for the model during the session");
         models.interrupt_waits();
@@ -1466,7 +1486,8 @@ mod tests {
         assert_eq!(models.recognizer().map(|_| ()), Err(("network unreachable".to_string(), false)));
         assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), 1);
         // A new wake-word test tries again (the network may be back), and reports the failure anew.
-        assert_eq!(models.recognizer_for_wake_test().map(|_| ()), Err(("network unreachable".to_string(), true)));
+        models.prepare_wake_test();
+        assert_eq!(models.recognizer().map(|_| ()), Err(("network unreachable".to_string(), true)));
         assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 

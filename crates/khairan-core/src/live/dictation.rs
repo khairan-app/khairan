@@ -75,10 +75,10 @@ pub(super) struct UndeliveredDictation {
     pub(super) text: String,
 }
 
-/// How long the core waits for a transcription before cancelling it and reporting an error. The
-/// sidecar does not tell the core when it is downloading the live model, so this is generous: it
-/// covers the first download of the model (several hundred megabytes) on a slow connection plus
-/// the transcription of a 10-minute dictation on a slow computer. The user can cancel sooner.
+/// How long the core waits for a transcription before cancelling it and reporting an error. It is
+/// generous: it covers the first download of the live model (several hundred megabytes) on a slow
+/// connection plus the transcription of a 10-minute dictation on a slow computer. The user can
+/// cancel sooner.
 pub(super) const TRANSCRIBE_DEADLINE: Duration = Duration::from_secs(15 * 60);
 
 /// Error shown when [`TRANSCRIBE_DEADLINE`] passes (translated in `i18n_messages`).

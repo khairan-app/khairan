@@ -179,14 +179,15 @@ impl Session {
                 if code == "model_missing" {
                     // The live model is being downloaded (first use): a notice, not an error, shown
                     // without its code until the first sentence (issue #327), or until the download fails.
-                    self.model_notice = recoverable.then(|| message.clone());
+                    // Without a meeting, a dictation waits for it: the notification is enough.
+                    self.model_notice = (recoverable && self.meeting.is_some()).then(|| message.clone());
                     self.show_notice();
                 }
                 if code == "model_missing" && recoverable {
                     self.inner.emit(CoreEvent::Notify {
                         title: self.inner.tr("⏳ Préparation de la transcription", "⏳ Preparing transcription"),
                         body: crate::i18n_messages::localize(self.inner.lang(), &message),
-                        route: Some("/live".into()),
+                        route: self.meeting.is_some().then(|| "/live".into()),
                     });
                     return;
                 }

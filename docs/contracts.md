@@ -677,7 +677,9 @@ as it happens, with a line break before and after it:
   Nothing failed: the core shows `message` in `LiveState.capture_notice`, before what `no_app_sound`
   or `output_captured` say there, sends a notification, and clears it at the next `segment`. A failed
   download still ends with a non-recoverable `model_missing`, shown in `LiveState.last_error` in its
-  place. The macOS sidecar does not send it.
+  place. The same two sidecars send it, with a sentence of its own, when the text of a dictation
+  waits for that download outside a capture: the core sends the notification only, and a failed
+  download is then a `dictate_failed`. The macOS sidecar does not send it.
 - The sidecar process ending during a meeting, or a `segment` that cannot be saved: the core sets
   `LiveState.last_error`, sends one notification opening the Live screen, and clears both marks at
   the next sentence saved (or when the meeting ends). It restarts the sidecar and never stops the
@@ -806,7 +808,9 @@ as it happens, with a line break before and after it:
   Nothing is typed as long as Windows does not say that the field with the keyboard is no password's, nor when a menu, a button or a tab has
   it. Firefox may name its page in place of the field: the text is then typed only if the page has no password field.
 - `wake_test.seconds`: recording length, clamped to 1–30 s by both sidecars (default 8); the
-  core never asks for more.
+  core never asks for more. Before the first use, the Linux and Windows sidecars start the download
+  of the live model with the test and, if it still goes on once the recording is over, answer a
+  `wake_test_failed` that says so: the core does not wait for minutes.
 - `wake_test.language`: ISO code hinted to the recognizer for the test, so that it transcribes
   as live transcription would: the core sends the language a meeting without a project language
   gets (`audio.final_transcription` when set, otherwise the interface language); left out when
@@ -2288,7 +2292,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `set_live_language` | `language: string \| null` | `null`: the language the text of the meeting being recorded is written in, else that of the next one only; `null`: its project's, else the settings'. What is not a language code (two or three lowercase letters) is refused: which languages can be written is the phone's to say (`text_languages`). Changed during a meeting, the whole text is written again from the sound at its end (a part whose sound is gone keeps what was written) |
 | `dictation_state` | — | `DictationStatus` (#1083): current or last voice dictation state (`idle \| recording \| transcribing \| done \| empty \| error`). Also allowed from `island` (with `text` stripped to `null` for non-main windows) |
 | `start_dictation` | `memoId?: number, hold?: boolean` (`memoId`: target an open note for cursor insertion instead of creating a new note; `hold`: releasing in under 400 ms cancels silently) | `DictationStatus`. Refused during an in-person meeting (« Dictée indisponible pendant une réunion en personne »), when a dictation is already active, for an unknown `memoId`, or when the audio sidecar is absent |
-| `stop_dictation` | — | `null` (stops recording and starts transcription, or cancels silently when `hold` was released in under 400 ms; auto-stopped after 10 minutes). A transcription still running 15 minutes after it started (generous: the sidecar does not say when it is downloading the live model) is cancelled and ends in `error` (« La transcription de la dictée n'a pas abouti à temps : dictée annulée. ») |
+| `stop_dictation` | — | `null` (stops recording and starts transcription, or cancels silently when `hold` was released in under 400 ms; auto-stopped after 10 minutes). A transcription still running 15 minutes after it started (generous: the live model may have to be downloaded first) is cancelled and ends in `error` (« La transcription de la dictée n'a pas abouti à temps : dictée annulée. ») |
 | `cancel_dictation` | — | `null` (cancels the active dictation, recording or transcribing, without saving or inserting text) |
 | `hand_over_dictation` | `id: string` | `null`. Sent by the note editor that started dictation `id` (with `memoId`) when it closes before inserting the text: the core appends the text as a new paragraph at the end of the note itself (on the note's latest revision, never over a change made elsewhere; as a new dictated note if the note is gone), stops a dictation still recording first, and notifies the user (« Dictée ajoutée à la note »). A text already delivered on `steno://dictation` that the editor never inserted is appended at once. The `done` status then carries `text: null`, so no editor inserts it again. No effect for another id, a dictation without a target note, or a text already handed over |
 | `ask` | `query: string, meetingId?: string` | `Request`. An order to publish something outside (« poste ça sur Slack ») is `refused` at once, without the agent; a question about it (« qui envoie le devis ? ») is not |

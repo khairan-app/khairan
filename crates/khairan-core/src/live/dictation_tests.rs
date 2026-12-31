@@ -81,6 +81,33 @@ async fn standalone_dictation_creates_dictated_note_and_notifies() {
     }
 }
 
+/// The first thing ever asked of Khairan may be a dictation: its text waits for the download of the live model. A notification
+/// says so, and nothing is left on the Live screen, where no meeting would take it away.
+#[tokio::test]
+async fn a_dictation_that_waits_for_the_model_says_so_in_a_notification() {
+    let waits = "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). Votre dictée sera écrite à la fin du téléchargement, dans quelques minutes.";
+    let (core, mut session) = session_with_sidecar().await;
+    let mut events = core.subscribe();
+    let id = session.start_dictation(None, false).unwrap().id.unwrap();
+    session.stop_dictation(false).unwrap();
+    session.on_event(SidecarEvent::Error { code: "model_missing".into(), message: waits.into(), recoverable: true }).await;
+
+    let told = std::iter::from_fn(|| events.try_recv().ok()).find_map(|e| match e {
+        CoreEvent::Notify { title, body, route } => Some((title, body, route)),
+        _ => None,
+    });
+    assert_eq!(told, Some(("⏳ Préparation de la transcription".into(), waits.into(), None)));
+    let live = core.live_state();
+    assert_eq!((live.capture_notice, live.last_error), (None, None));
+    assert_eq!(core.dictation_state().state, "transcribing", "it still waits for its text");
+
+    session.on_event(SidecarEvent::DictationDone { id, text: "Relire le devis Hublot demain.".into() }).await;
+    assert_eq!(core.dictation_state().state, "done");
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn dictation_into_open_note_delivers_text_without_creating_another_note() {
     let (core, mut session) = session_with_sidecar().await;

@@ -73,8 +73,8 @@ What it installs: on macOS, `/Applications/Khairan.app` (`APP_DIR=…` to change
 `~/.local/bin/khairan` (`BIN_DIR=…`), then the speech models; on Linux, the Khairan `.deb` package
 (app, CLI, desktop entry), then the speech models (about 700 MB, once). Then launch Khairan and
 run `khairan doctor`. With the `.deb` alone (`apt install`), the models are downloaded at the first
-meeting, which says so and transcribes once they are ready; `khairan-audio --prefetch-models`
-downloads them beforehand.
+meeting or the first dictation, which says so and transcribes once they are ready;
+`khairan-audio --prefetch-models` downloads them beforehand.
 
 On macOS, once Khairan.app is installed, the script removes Sténo 1.x's `Steno.app` from the same
 folder, only when its bundle identifier is Sténo's (`app.getsteno.steno`) and Sténo is not
@@ -300,8 +300,8 @@ A Windows "in S mode" only opens apps from the Microsoft Store: Khairan cannot b
 Leaving that mode is free, but
 [for good](https://support.microsoft.com/en-us/windows/windows-10-and-windows-11-in-s-mode-faq-851057d6-1ee9-b9e5-c30b-93baebeebc85).
 
-The speech models are then downloaded at the first meeting, which says so and transcribes once they
-are ready.
+The speech models are then downloaded at the first meeting or the first dictation, which says so and
+transcribes once they are ready.
 
 **Behind a company's proxy.** After version 2.1.1, Khairan downloads its speech models and its updates
 through the proxy that Windows is set to use, as your browser does. It does not sign in to a proxy that

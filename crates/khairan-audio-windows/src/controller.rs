@@ -656,10 +656,11 @@ impl Controller {
             std::thread::spawn(move || {
                 std::thread::sleep(duration);
                 let samples = weak.upgrade().map(|s| s.collector_take(id)).unwrap_or_default();
-                jobs::finish_wake_test(models.recognizer(), samples);
+                jobs::finish_wake_test(&models, &samples);
             });
             return;
         }
+        models.prepare_wake_test();
         let device = self.input_selection.clone().filter(|d| self.devices.inputs.iter().any(|i| &i.id == d));
         let (active, ended) = (self.session_active.clone(), self.ended_tx.clone());
         std::thread::spawn(move || {
@@ -682,7 +683,7 @@ impl Controller {
                 }
             }
             let samples = std::mem::take(&mut *buf.lock().unwrap_or_else(|e| e.into_inner()));
-            jobs::finish_wake_test(models.recognizer_for_wake_test(), samples);
+            jobs::finish_wake_test(&models, &samples);
             // As at the end of a capture, the idle sidecar does not keep the model in memory.
             jobs::unload_if_idle(&models, &active);
         });

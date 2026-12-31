@@ -655,10 +655,11 @@ impl Controller {
                 std::thread::sleep(dur);
                 let samples = weak.upgrade().map(|s| s.collector_take(id)).unwrap_or_default();
                 // During a session, the session's own retry policy applies.
-                jobs::finish_wake_test(models.recognizer(), samples);
+                jobs::finish_wake_test(&models, &samples);
             });
             return;
         }
+        models.prepare_wake_test();
         let (pulse, device) = (self.pulse.clone(), self.input_selection.clone().filter(|d| self.devices.inputs.iter().any(|i| &i.id == d)));
         let active = self.session_active.clone();
         std::thread::spawn(move || {
@@ -681,7 +682,7 @@ impl Controller {
                 }
             }
             let samples = std::mem::take(&mut *buf.lock().unwrap_or_else(|e| e.into_inner()));
-            jobs::finish_wake_test(models.recognizer_for_wake_test(), samples);
+            jobs::finish_wake_test(&models, &samples);
             // A test from Settings outside any capture: like the end of a capture, the idle
             // sidecar does not keep the model in memory (a capture started meanwhile keeps it).
             jobs::unload_if_idle(&models, &active);
