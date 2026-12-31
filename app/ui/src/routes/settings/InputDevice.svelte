@@ -1,8 +1,9 @@
 <script lang="ts">
   // Carte « Micro » : micro par défaut du système ou un micro précis (audio.input_device).
   import { onMount } from 'svelte';
-  import { api } from '../../lib/api';
-  import { TRANSPORT_LABEL, defaultInputHint, defaultInputLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../../lib/audio';
+  import { api, isTauri } from '../../lib/api';
+  import { live } from '../../lib/live.svelte';
+  import { TRANSPORT_LABEL, defaultInputHint, defaultInputLabel, emptyListLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../../lib/audio';
   import type { AudioDevice, Settings } from '../../lib/types';
   import Icon from '../../lib/components/Icon.svelte';
   import { t } from '../../lib/i18n.svelte';
@@ -60,7 +61,7 @@
     </label>
   {/each}
   {#if empty}
-    <p class="mrow faint small">{error || t('Liste disponible dans l’app de bureau.')}</p>
+    <p class="mrow faint small">{error || emptyListLabel('inputs', isTauri, live.s.sidecar)}</p>
   {/if}
   <div class="mrow foot">
     <span class="grow tiny faint">{t('Appliqué tout de suite, même pendant l’écoute, sans couper la transcription.')}</span>

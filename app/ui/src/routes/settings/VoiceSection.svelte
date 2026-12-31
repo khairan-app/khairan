@@ -1,8 +1,9 @@
 <script lang="ts">
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import { onMount, untrack } from 'svelte';
-  import { api } from '../../lib/api';
-  import { defaultOutputLabel, isDeviceMissing } from '../../lib/audio';
+  import { api, isTauri } from '../../lib/api';
+  import { live } from '../../lib/live.svelte';
+  import { defaultOutputLabel, emptyListLabel, isDeviceMissing } from '../../lib/audio';
   import type { AudioDevice, Settings, VariantCheck, VoiceVerbs, WakeCheck } from '../../lib/types';
   import { debounce, stripLeadingIcon } from '../../lib/format';
   import { toastError } from '../../lib/ui.svelte';
@@ -151,7 +152,7 @@
           {#if outputGone}<option value={settings.voice.feedback_device}>{t('Sortie choisie — débranchée, sortie par défaut utilisée')}</option>{/if}
         </select>
       </div>
-      {#if !outputs.length && outputsLoaded}<p class="tiny faint">{t('Liste disponible dans l’app de bureau.')}</p>{/if}
+      {#if !outputs.length && outputsLoaded}<p class="tiny faint">{emptyListLabel('outputs', isTauri, live.s.sidecar)}</p>{/if}
       {#if settings.voice.feedback === 'headset' && !settings.voice.feedback_device}<p class="tiny faint">{t('Joué seulement si la sortie par défaut est un casque.')}</p>{/if}
       {#if outputGone}<p class="tiny gonec">{t('Sortie choisie débranchée : le signal est joué sur la sortie par défaut.')}</p>{/if}
     {/if}

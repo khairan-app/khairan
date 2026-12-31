@@ -1,7 +1,7 @@
 // Logique pure autour des périphériques audio (contracts.md §4 `audio.input_device`,
 // `voice.feedback_device` ; §5 `list_audio_devices`).
 
-import type { AudioDevice } from './types';
+import type { AudioDevice, LiveState } from './types';
 import { t, tk } from './i18n.svelte';
 
 /** « Micro par défaut du système (Micro du MacBook Pro) » ; sans nom connu, sans parenthèses. */
@@ -19,6 +19,13 @@ export function defaultInputHint(windows: boolean): string {
 export function defaultOutputLabel(outputs: readonly AudioDevice[] | null | undefined): string {
   const d = outputs?.find((x) => x.default);
   return d ? t('Sortie par défaut ({name})', { name: d.name }) : t('Sortie par défaut');
+}
+
+/** An empty list: only the app (not a browser) knows the devices, and only while the program that lists them runs. */
+export function emptyListLabel(devices: 'inputs' | 'outputs', inApp: boolean, sidecar: LiveState['sidecar']): string {
+  if (!inApp) return t('Liste disponible dans l’app de bureau.');
+  if (sidecar !== 'running') return t('Liste indisponible pour l’instant.');
+  return devices === 'inputs' ? t('Aucun micro branché.') : t('Aucune sortie audio branchée.');
 }
 
 /**
