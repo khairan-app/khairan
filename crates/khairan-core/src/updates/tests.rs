@@ -1476,18 +1476,25 @@ fn a_release_without_the_windows_installer_does_not_count_on_windows() {
 #[test]
 fn a_check_that_cannot_reach_github_says_why() {
     // curl writes 000 for a status that never came.
-    let e = read_latest(b"\n000", b"curl: (6) Could not resolve host: api.github.com\n").unwrap_err();
+    let e = read_answer(b"\nhttps://api.github.com/\n000", b"curl: (6) Could not resolve host: api.github.com\n").err().unwrap();
     assert_eq!(e.to_string(), "GitHub injoignable : curl: (6) Could not resolve host: api.github.com");
-    assert_eq!(read_latest(b"{}\n503", b"").unwrap_err().to_string(), "GitHub a répondu 503");
-    assert!(read_latest(b"{}\n404", b"").unwrap().is_none(), "no release published");
+    let answered = |status: &str| read_answer(format!("{{}}\nhttps://api.github.com/\n{status}").as_bytes(), b"").unwrap().found();
+    assert_eq!(answered("503").err().unwrap().to_string(), "GitHub a répondu 503");
+    assert!(answered("404").unwrap().is_none(), "no release published");
 }
 
-/// Without an account, GitHub's API takes sixty requests an hour from one address: that of a whole company.
+/// What GitHub answers at `address`, once it was led there.
+fn answer(status: &str, address: &str, body: &str) -> Answer {
+    read_answer(format!("{body}\n{address}\n{status}").as_bytes(), b"").unwrap()
+}
+
+/// What GitHub's API answers beyond sixty requests an hour from one address without an account.
+const OVER_THE_LIMIT: &str = r#"{"message":"API rate limit exceeded for 203.0.113.7. (But here's the good news: ...)"}"#;
+
 #[test]
 fn a_check_refused_by_the_limit_of_github_says_when_to_try_again() {
-    let refused = r#"{"message":"API rate limit exceeded for 203.0.113.7. (But here's the good news: ...)"}"#;
     for status in ["403", "429"] {
-        let why = read_latest(format!("{refused}\n{status}").as_bytes(), b"").unwrap_err().to_string();
+        let why = answer(status, "https://api.github.com/", OVER_THE_LIMIT).found().err().unwrap().to_string();
         assert_eq!(why, "GitHub n'accepte qu'un nombre limité de demandes par heure depuis un même réseau. Réessayez dans une heure.");
         assert_eq!(
             crate::i18n_messages::localize("en", &why),
@@ -1495,7 +1502,67 @@ fn a_check_refused_by_the_limit_of_github_says_when_to_try_again() {
         );
     }
     // That of a web filter, which no hour changes.
-    assert_eq!(read_latest(b"<html>Blocked</html>\n403", b"").unwrap_err().to_string(), "GitHub a répondu 403");
+    assert_eq!(answer("403", "https://api.github.com/", "<html>Blocked</html>").found().err().unwrap().to_string(), "GitHub a répondu 403");
+}
+
+/// A whole company may have one address on the Internet: without this, its computers would seldom be told of a new version.
+#[test]
+fn a_check_that_the_api_refuses_for_its_limit_reads_the_page_of_the_release() {
+    let latest = |leads_to: &'static str, files: &'static str| {
+        move |url: &str| {
+            Ok(match url {
+                "https://api.github.com/repos/made/up/releases/latest" => answer("403", url, OVER_THE_LIMIT),
+                "https://github.com/made/up/releases/latest" => answer("200", leads_to, "<html>\nThe page\n</html>"),
+                "https://github.com/made/up/releases/download/v9.9.9/SHA256SUMS" => answer("200", "https://made.example/up", files),
+                _ => panic!("{url}"),
+            })
+        }
+    };
+    let page = "https://github.com/made/up/releases/tag/v9.9.9";
+    let files = "3eaa  Khairan-9.9.9-macos-arm64.dmg\n3f79  Khairan-9.9.9-windows-x64-setup.exe\n";
+    for on_windows in [false, true] {
+        let found = latest_of("made/up", on_windows, latest(page, files)).unwrap().unwrap();
+        assert_eq!((found.tag_name.as_str(), found.html_url.as_deref()), ("v9.9.9", Some(page)));
+        assert!(found.body.is_none() && found.published_at.is_none(), "only the API has them: the interface gives the link");
+        // No release: the page is that of the releases.
+        assert!(latest_of("made/up", on_windows, latest("https://github.com/made/up/releases", files)).unwrap().is_none());
+        // Nor one whose name is not a version.
+        assert!(latest_of("made/up", on_windows, latest("https://github.com/made/up/releases/tag/models-1", files)).unwrap().is_none());
+    }
+    // One without the Windows installer is announced to the others only, as with the API.
+    let others = "3eaa  Khairan-9.9.9-macos-arm64.dmg\n";
+    assert!(latest_of("made/up", true, latest(page, others)).unwrap().is_none());
+    assert!(latest_of("made/up", false, latest(page, others)).unwrap().is_some());
+}
+
+/// The page refused too: said as such, and nothing passes for « no new version ».
+#[test]
+fn a_check_that_the_api_and_the_page_refuse_says_why() {
+    let refused = |by_the_page: &'static str| {
+        move |url: &str| {
+            Ok(if url.starts_with("https://api.github.com/") {
+                answer("403", url, OVER_THE_LIMIT)
+            } else {
+                answer(by_the_page, url, "<html>\nNo\n</html>")
+            })
+        }
+    };
+    let why = |status| latest_of("made/up", false, refused(status)).unwrap_err().to_string();
+    assert!(why("429").starts_with("GitHub n'accepte qu'un nombre limité de demandes par heure"), "{}", why("429"));
+    assert_eq!(why("403"), "GitHub a répondu 403");
+}
+
+/// The system's `curl` for real: where GitHub leads, whatever the page holds.
+#[test]
+fn curl_tells_the_address_that_answered() {
+    let site = site_of_releases(REPO);
+    let url = format!("{site}/{REPO}/releases/latest");
+    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
+    // The site of this test has no certificate.
+    curl.args(ask_args(&url).into_iter().map(|a| if a == "=https" { "=http" } else { a })).env_remove("http_proxy");
+    let out = curl.output().unwrap();
+    let led_to = read_answer(&out.stdout, &out.stderr).unwrap();
+    assert_eq!((led_to.status.as_str(), led_to.address), ("200", format!("{site}/{REPO}/releases/tag/v9.9.9")));
 }
 
 /// Windows' own curl refuses a site whose certificate does not say where to ask whether it was revoked: that of many
@@ -1503,7 +1570,7 @@ fn a_check_refused_by_the_limit_of_github_says_when_to_try_again() {
 #[test]
 fn every_download_has_the_options_that_the_curl_of_the_system_needs() {
     assert_eq!(crate::paths::CURL_OPTIONS.contains(&"--ssl-revoke-best-effort"), cfg!(windows));
-    let latest = latest_args("https://api.github.com/repos/made/up");
+    let latest = ask_args("https://api.github.com/repos/made/up");
     let installer = windows::download_args("https://github.com/made/up.exe", Path::new("up.exe"), 10);
     for option in crate::paths::CURL_OPTIONS {
         assert!(latest.contains(option), "{latest:?}");
@@ -1520,7 +1587,7 @@ fn through_a_proxy_that_answers(answer: &'static str) -> (String, String) {
     use std::io::{BufRead, Write};
     let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
-    curl.args(latest_args("https://api.example/latest")).args(crate::paths::curl_through(Some(proxy.local_addr().unwrap().to_string())));
+    curl.args(ask_args("https://api.example/latest")).args(crate::paths::curl_through(Some(proxy.local_addr().unwrap().to_string())));
     // Whoever runs the tests may have set some addresses to go without a proxy.
     curl.env_remove("NO_PROXY").env_remove("no_proxy");
     let (tell, asked) = std::sync::mpsc::channel();
@@ -1532,7 +1599,7 @@ fn through_a_proxy_that_answers(answer: &'static str) -> (String, String) {
         tell.send(line)
     });
     let out = curl.output().unwrap();
-    let why = read_latest(&out.stdout, &out.stderr).unwrap_err().to_string();
+    let why = read_answer(&out.stdout, &out.stderr).err().unwrap().to_string();
     (asked.recv_timeout(Duration::from_secs(10)).unwrap(), why)
 }
 
@@ -1557,11 +1624,11 @@ fn a_proxy_that_asks_who_you_are_is_told_in_plain_words() {
         "GitHub unreachable: your network's proxy asks you to sign in, which Khairan cannot do"
     );
     // As an older `curl` says it.
-    let old = read_latest(b"\n000", b"curl: (56) Received HTTP code 407 from proxy after CONNECT\n").unwrap_err();
+    let old = read_answer(b"\n\n000", b"curl: (56) Received HTTP code 407 from proxy after CONNECT\n").err().unwrap();
     assert_eq!(old.to_string(), why);
     // Not a status.
     let slow = "curl: (28) Failed to connect to api.github.com port 443 after 407 ms: Timeout was reached";
-    assert!(read_latest(b"\n000", slow.as_bytes()).unwrap_err().to_string().ends_with(slow));
+    assert!(read_answer(b"\n\n000", slow.as_bytes()).err().unwrap().to_string().ends_with(slow));
 }
 
 /// A server that goes silent, or a computer that wakes up on another network: an update must not say « Installation… »
@@ -2014,13 +2081,14 @@ fn site_of_releases(repo: &str) -> String {
             let mut stream = stream.unwrap();
             let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
             let asked = lines.next().unwrap_or_default();
-            lines.find(String::is_empty);
+            let of_the_api = lines.take_while(|line| !line.is_empty()).any(|line| line.contains("application/vnd.github"));
             let path = asked.split(' ').nth(1).unwrap_or_default();
             let leads_to = path.strip_suffix("/latest").map(|of| {
                 let tag = if of == releases { "/tag/v9.9.9" } else { "" };
                 format!("Location: {here}{of}{tag}\r\n")
             });
-            let status = if leads_to.is_some() { "302 Found" } else { "200 OK" };
+            // Asked as the API is, GitHub's page of the releases refuses.
+            let status = if leads_to.is_some() { "302 Found" } else { ["200 OK", "406 Not Acceptable"][usize::from(of_the_api)] };
             let answer = format!("HTTP/1.1 {status}\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n", leads_to.unwrap_or_default());
             let _ = stream.write_all(answer.as_bytes());
         }

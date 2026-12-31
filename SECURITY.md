@@ -359,9 +359,10 @@ the system and the administrators.
   included), without the user's `.curlrc`, and stops beyond the catalogue's size; the download is
   refused when the disk lacks room. No data is sent during this download.
 - **Updates**: at startup and then every 6 hours, Khairan reads the latest published version
-  from GitHub's public API (`api.github.com`), with no authentication and no personal data:
-  the releases of `khairan-app/khairan`, or of `NakileSolutions/Steno` while the former has none
-  (D-010).
+  from GitHub's public API (`api.github.com`) or, when it refuses because too many requests come from
+  the same network, from the page of the release (`github.com`), with no authentication and no personal data:
+  the releases of `khairan-app/khairan`, or of `GetSteno/Steno`, its name before, while the former has none
+  (D-015).
   This can be turned off in Settings → Updates. Only the latest release is offered, and it is
   installed when you click "Install" (or `khairan update --install`), or by itself if you turn
   on automatic install (off by default); never during a meeting. A failed install leaves the
@@ -406,7 +407,7 @@ its own vendor, under its own configuration, and is not listed here):
 | Host | When |
 |---|---|
 | `api.github.com` | Update check (at startup, then every 6 hours, unless turned off) |
-| `github.com` | `install.sh` and `install.ps1` run without a version, to find the latest release; installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux and Windows audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
+| `github.com` | Update check, when `api.github.com` refuses for its limit; `install.sh` and `install.ps1` run without a version, to find the latest release; installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux and Windows audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |
