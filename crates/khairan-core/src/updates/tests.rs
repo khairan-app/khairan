@@ -1653,6 +1653,74 @@ async fn the_installer_of_a_past_update_is_removed() {
     core.shutdown();
 }
 
+/// An update was to be installed when Khairan last closed, and this version still runs: the user reads it, once.
+#[tokio::test(start_paused = true)]
+async fn an_update_that_did_not_go_through_is_told() {
+    for (version, tried, expected) in [("9.9.8", true, true), ("9.9.8", false, false), (CURRENT, true, false), ("0.0.1", true, false)] {
+        let what = format!("{version}, tried: {tried}");
+        let core = crate::core::Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let inner = core.inner.clone();
+        // Nothing is asked of GitHub.
+        let mut settings = core.settings();
+        settings.updates.check = false;
+        core.save_settings(settings).unwrap();
+        inner.owns_heartbeat.store(true, Ordering::SeqCst);
+        let folder = crate::paths::home().join("updates").join(version);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(windows::installer_name(version)), b"installer").unwrap();
+        if tried {
+            std::fs::write(folder.join(windows::TRIED), b"").unwrap();
+        }
+        let mut events = core.subscribe();
+        let mut notified = move || {
+            let told = std::iter::from_fn(|| events.try_recv().ok());
+            told.filter_map(|e| if let CoreEvent::Notify { title, .. } = e { Some(title) } else { None }).collect::<Vec<_>>()
+        };
+
+        spawn(inner.clone());
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert!(!folder.exists(), "{what}");
+        let st = inner.update_status();
+        if expected {
+            let said = format!("Khairan 9.9.8 n'a pas pu être installé, et la version {CURRENT} est toujours là.");
+            assert_eq!(st.state, "error", "{what}");
+            assert!(st.message.as_deref().is_some_and(|m| m.starts_with(&said)), "{what}: {:?}", st.message);
+            assert_eq!(notified(), ["Khairan 9.9.8 n'a pas pu être installé"], "{what}");
+        } else {
+            assert_eq!(st.state, "idle", "{what}");
+            assert_eq!(notified(), Vec::<String>::new(), "{what}");
+        }
+        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        assert_eq!(notified(), Vec::<String>::new(), "{what}: not told again");
+        core.shutdown();
+    }
+}
+
+/// The automatic install leaves the next try of an update that did not go through to the user, until the next check: it would
+/// otherwise start again each time Khairan opens. One that the user started meanwhile is left alone.
+#[tokio::test]
+async fn an_update_that_did_not_go_through_is_not_tried_again_at_once() {
+    let core = crate::core::Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let inner = core.inner.clone();
+    let here = || InstallHere { dir: None, blocker: None, fallback: false };
+    assert!(start_check(&inner));
+    assert!(auto_install_due(&finish_check(&inner, Ok(Some(release("v9.9.9"))), here()).unwrap()));
+    tell_not_installed(&inner, "9.9.9");
+    let st = inner.update_status();
+    assert!(!auto_install_due(&st));
+    assert!(st.available && st.can_install, "the user can");
+    assert!(start_check(&inner));
+    assert!(auto_install_due(&finish_check(&inner, Ok(Some(release("v9.9.9"))), here()).unwrap()));
+    for state in ["installing", "installed"] {
+        inner.update.lock().unwrap().state = state.into();
+        let mut events = core.subscribe();
+        tell_not_installed(&inner, "9.9.9");
+        assert_eq!(inner.update_status().state, state);
+        assert!(!std::iter::from_fn(|| events.try_recv().ok()).any(|e| matches!(e, CoreEvent::Notify { .. })), "{state}");
+    }
+    core.shutdown();
+}
+
 /// The Windows first-install script (`scripts/install.ps1`).
 const INSTALL_PS1: &str = include_str!("../../../../scripts/install.ps1");
 
