@@ -2428,7 +2428,7 @@ async fn a_start_does_not_wait_for_the_next_try_of_the_program_that_listens() {
     assert_eq!(core.live_state().sidecar, "running");
     // Renamed and not deleted: Windows lets go of a program a moment after its end.
     let aside = dir.path().join("taken away");
-    std::fs::rename(&program, &aside).unwrap();
+    crate::paths::rename(&program, &aside).unwrap();
     session.on_sidecar_exit();
 
     let planned = core.plan_meeting("Revue Cygne", "2030-01-07T11:00:00Z", None).unwrap();
@@ -2442,7 +2442,7 @@ async fn a_start_does_not_wait_for_the_next_try_of_the_program_that_listens() {
     let kept = core.db().get_meeting(&planned.id).unwrap().unwrap();
     assert_eq!((kept.status.as_str(), kept.started_at), ("planned", planned.started_at.clone()));
 
-    std::fs::rename(&aside, &program).unwrap();
+    crate::paths::rename(&aside, &program).unwrap();
     assert_eq!(ask().await.unwrap().status, "live");
     let live = core.live_state();
     assert_eq!((live.sidecar.as_str(), live.last_error), ("running", None));
