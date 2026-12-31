@@ -104,6 +104,41 @@ impl Throttle {
     }
 }
 
+/// What transcribes a file.
+#[cfg(feature = "speech")]
+enum FileRecognizer {
+    /// Canary, at the fixed language of the file.
+    Final(crate::models::FinalRecognizer),
+    Live(std::sync::Arc<crate::models::Recognizer>),
+}
+
+#[cfg(feature = "speech")]
+impl FileRecognizer {
+    /// The end-of-meeting model when it knows the language, else, or when the request says so, the live one, which may have to
+    /// be downloaded first.
+    fn load(request: &crate::protocol::FileRequest, cancel: &Cancel, models: &crate::models::SpeechModels) -> Result<Self, FileError> {
+        let language = request.language.as_str();
+        if !request.live && crate::models::FINAL_LANGUAGES.contains(&language) {
+            match crate::models::FinalRecognizer::load(language) {
+                Ok(r) => return Ok(Self::Final(r)),
+                Err(e) => crate::log::warn(&format!("Canary unavailable for the file ({e:#}): Parakeet instead")),
+            }
+        }
+        models.retry_if_failed();
+        models.recognizer_unless(&|| cancel.is_cancelled()).map(Self::Live).map_err(|(why, _)| match cancel.check() {
+            Ok(()) => FileError::NoModel(why),
+            Err(cancelled) => cancelled,
+        })
+    }
+
+    fn transcribe(&self, samples: &[f32]) -> anyhow::Result<String> {
+        match self {
+            Self::Final(canary) => canary.transcribe(samples),
+            Self::Live(parakeet) => parakeet.transcribe(samples),
+        }
+    }
+}
+
 /// Runs a whole request on the calling thread and sends its events: progress, sentences, then
 /// `file_done` or one `error`. The decoded audio is deleted whatever happens.
 #[cfg(feature = "speech")]
@@ -162,24 +197,9 @@ fn run_steps(
     )?;
     send_progress("decode", duration, duration);
 
-    // 2. Transcription: Canary at the fixed language when it knows it, Parakeet otherwise.
+    // 2. Transcription.
     cancel.check()?;
-    let language = request.language.as_str();
-    let canary = if models::FINAL_LANGUAGES.contains(&language) {
-        match models::FinalRecognizer::load(language) {
-            Ok(r) => Some(r),
-            Err(e) => {
-                log::warn(&format!("Canary unavailable for the file ({e:#}): Parakeet instead"));
-                None
-            }
-        }
-    } else {
-        None
-    };
-    let parakeet = match canary {
-        Some(_) => None,
-        None => Some(models.recognizer().map_err(|(e, _)| FileError::Failed(format!("modèle de transcription indisponible ({e})")))?),
-    };
+    let recognizer = FileRecognizer::load(request, cancel, models)?;
     models::fetch_vad_model();
     let mut vad = models::ChannelVad::make();
     let mut reader = crate::wav::WavClipReader::open(decoded).map_err(|e| FileError::Failed(format!("{e:#}")))?;
@@ -189,14 +209,10 @@ fn run_steps(
     let sentences = transcribe(
         &mut reader,
         &mut |frame| vad.probability(frame),
-        language,
+        &request.language,
         &corrector,
         cancel,
-        &mut |samples| match (&canary, &parakeet) {
-            (Some(c), _) => c.transcribe(samples),
-            (None, Some(p)) => p.transcribe(samples),
-            (None, None) => Err(anyhow::anyhow!("aucun modèle")),
-        },
+        &mut |samples| recognizer.transcribe(samples),
         &mut |done| {
             if throttle.allow(false) {
                 send_progress("transcribe", done, duration);
@@ -204,7 +220,7 @@ fn run_steps(
         },
         &mut |t0, t1, text| log::send(&Outgoing::FileSegment { request_id: id.clone(), t0, t1, text }),
     )?;
-    drop(canary);
+    drop(recognizer);
     send_progress("transcribe", duration, duration);
     if sentences == 0 {
         // No speech: nothing to diarize, and the core creates no meeting.
@@ -269,6 +285,56 @@ mod tests {
                     if (10 * 16_000..12 * 16_000).contains(&in_minute) { (0.3 * (i as f64 * 0.0864).sin()) as f32 } else { 0.0 }
                 })
                 .collect())
+        }
+    }
+
+    #[cfg(feature = "speech")]
+    fn recording_of_a_meeting() -> crate::protocol::FileRequest {
+        crate::protocol::FileRequest {
+            request_id: "import-1".into(),
+            file: "/tmp/steno/m1/them.wav".into(),
+            audio_dir: "/tmp/steno/import-1".into(),
+            language: "fr".into(),
+            vocabulary: vec![],
+            diarize: false,
+            voiceprints: false,
+            live: true,
+        }
+    }
+
+    /// Listening starts while the text of the meeting before waits for the download of the model: the file is left at once.
+    #[cfg(feature = "speech")]
+    #[test]
+    fn a_file_cancelled_during_the_download_of_its_model_is_left_at_once() {
+        let (cancel, (tx, rx)) = (Cancel::default(), std::sync::mpsc::channel());
+        let flag = cancel.clone();
+        std::thread::spawn(move || {
+            let models = crate::models::SpeechModels::downloading_forever();
+            tx.send(FileRecognizer::load(&recording_of_a_meeting(), &flag, &models).map(|_| ()))
+        });
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "waits for the model");
+        cancel.cancel();
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(2)), Ok(Err(FileError::Cancelled)));
+    }
+
+    /// The core asks again later: the model that could not be downloaded is then tried again.
+    #[cfg(feature = "speech")]
+    #[test]
+    fn a_file_without_its_model_says_so_and_the_next_one_tries_again() {
+        static LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn offline() -> anyhow::Result<crate::models::Recognizer> {
+            LOADS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(anyhow::anyhow!("réseau absent"))
+        }
+        let models = crate::models::SpeechModels::with_loader(offline);
+        for tries in 1..=2 {
+            let Err(error) = FileRecognizer::load(&recording_of_a_meeting(), &Cancel::default(), &models) else {
+                panic!("there is no model")
+            };
+            assert_eq!(error, FileError::NoModel("réseau absent".into()));
+            assert_eq!(error.code(), khairan_protocol::ErrorCode::FileNoModel);
+            assert_eq!(error.message(), "Modèle de transcription indisponible : réseau absent");
+            assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), tries);
         }
     }
 

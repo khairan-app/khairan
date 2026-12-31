@@ -27,6 +27,8 @@ struct FileTranscriptionRequest: Equatable {
     var diarize: Bool = false
     /// With `diarize`, also send the speakers' voiceprints.
     var voiceprints: Bool = false
+    /// By the live transcription model.
+    var live: Bool = false
 
     /// Name of the decoded audio in `audioDir` (`DECODED_FILE` in khairan-protocol).
     static let decodedFile = "decoded.wav"
@@ -43,6 +45,8 @@ enum FileImportError: Error, Equatable, CustomStringConvertible {
     case protected
     case empty(String)
     case cancelled
+    /// The transcription model is not there: its download failed.
+    case noModel
     case failed(String)
 
     var code: ErrorCode {
@@ -52,6 +56,7 @@ enum FileImportError: Error, Equatable, CustomStringConvertible {
         case .protected: return .fileProtected
         case .empty: return .fileEmpty
         case .cancelled: return .fileCancelled
+        case .noModel: return .fileNoModel
         case .failed: return .fileFailed
         }
     }
@@ -64,6 +69,7 @@ enum FileImportError: Error, Equatable, CustomStringConvertible {
         case .protected: return "Fichier protégé (DRM) : son audio ne peut pas être lu."
         case let .empty(why): return "Aucun son exploitable : \(why)"
         case .cancelled: return "Transcription du fichier annulée."
+        case .noModel: return "Modèle de transcription indisponible."
         case let .failed(why): return "Transcription du fichier impossible : \(why)"
         }
     }

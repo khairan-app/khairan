@@ -177,6 +177,8 @@ impl Session {
             }
             LiveCmd::TranscribeRest { meeting_id, reply } => self.transcribe_rest(meeting_id, reply),
             LiveCmd::DropRest { meeting_id } => self.drop_rest(meeting_id),
+            LiveCmd::TranscribeFile { id, request, events } => self.transcribe_file(id, request, events),
+            LiveCmd::CancelFile { id } => self.cancel_file(&id),
             LiveCmd::Shutdown => {}
         }
     }

@@ -81,10 +81,11 @@ pub fn stop_in_background<S: Send + Sync + 'static>(
 }
 
 /// Answers `stop` for a stopping session: `stopped` once it drained, or at
-/// [`STOP_ANSWER_WITHIN`] with a recoverable `asr_failed` before it. Stopped is a drain boundary:
+/// [`STOP_ANSWER_WITHIN`] with a recoverable `asr_skipped` before it. Stopped is a drain boundary:
 /// no segment from this session may follow it. A session that takes too long goes on writing
-/// its audio in the background (`diarize`, `retranscribe` and `shutdown` wait for it), but sends
-/// nothing more. The model is then unloaded unless another capture or dictation is active.
+/// its audio in the background (`diarize`, `retranscribe`, `transcribe_file` and `shutdown` wait
+/// for it), but sends nothing more. The model is then unloaded unless another capture or
+/// dictation is active.
 pub fn answer_stop(
     done: Arc<StopSignal>,
     models: &SpeechModels,
@@ -94,7 +95,7 @@ pub fn answer_stop(
     if !done.wait(Some(STOP_ANSWER_WITHIN)) {
         done.output.close();
         log::warn("the session is still draining: answering `stopped`, its audio is still being written");
-        log::send(&Outgoing::Error { code: ErrorCode::AsrFailed, message: STILL_DRAINING.into(), recoverable: true });
+        log::send(&Outgoing::Error { code: ErrorCode::AsrSkipped, message: STILL_DRAINING.into(), recoverable: true });
     }
     log::info("capture stopped");
     log::send(&Outgoing::State(CaptureState::Stopped));
@@ -267,8 +268,9 @@ pub fn dictation_model_notice(dir: &std::path::Path, in_meeting: bool) -> Option
 pub struct FileJobs(Arc<Mutex<Option<(String, Cancel)>>>);
 
 impl FileJobs {
-    /// Starts a `transcribe_file` on a thread of its own; a second request while one runs is refused.
-    pub fn start(&self, request: FileRequest, models: &SpeechModels, active: &Arc<AtomicBool>) {
+    /// Starts a `transcribe_file` on a thread of its own, once the capture that may write its file has stopped; a second
+    /// request while one runs is refused.
+    pub fn start(&self, pending: Option<Arc<StopSignal>>, request: FileRequest, models: &SpeechModels, active: &Arc<AtomicBool>) {
         let cancel = Cancel::default();
         {
             let mut job = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -284,6 +286,7 @@ impl FileJobs {
         }
         let (job, models, active) = (self.0.clone(), models.clone(), active.clone());
         let spawned = std::thread::Builder::new().name("steno.file".into()).spawn(move || {
+            wait_pending(pending);
             crate::filejob::run(request, cancel, &models);
             *job.lock().unwrap_or_else(|e| e.into_inner()) = None;
             unload_if_idle(&models, &active);
@@ -364,6 +367,32 @@ mod tests {
 
         live_model_in(d.path());
         assert_eq!(dictation_model_notice(d.path(), false), None);
+    }
+
+    /// The recording of the meeting that has just stopped: its sound may still be on its way to the disk.
+    #[test]
+    fn a_file_is_read_once_the_capture_that_writes_it_has_stopped() {
+        let (files, stopping, active) = (FileJobs::default(), Arc::new(StopSignal::default()), Arc::new(AtomicBool::new(false)));
+        let request = FileRequest {
+            request_id: "import-1".into(),
+            file: "/nowhere/them.wav".into(),
+            audio_dir: "/nowhere".into(),
+            language: "fr".into(),
+            vocabulary: vec![],
+            diarize: false,
+            voiceprints: false,
+            live: true,
+        };
+        files.start(Some(stopping.clone()), request, &SpeechModels::default(), &active);
+        let reading = || files.0.lock().unwrap().is_some();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(reading(), "read, and found missing, while it was being written");
+        stopping.set();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while reading() {
+            assert!(Instant::now() < deadline, "never read");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]

@@ -188,14 +188,11 @@ async fn a_meeting_stopped_before_the_model_came_gets_its_text_from_its_recordin
     for (name, text) in [("model", ""), ("them", THEM), ("me", ME)] {
         desk.put(name, text);
     }
+    let mut events = desk.core.subscribe();
     desk.works().await;
     assert_eq!(
         desk.said(&m.id),
-        said(&[
-            ("Eux", "Bonjour, on commence par Atlas."),
-            ("Moi", "Je partage mon écran."),
-            ("Eux", "La recette est finie depuis hier.")
-        ])
+        said(&[("Eux", "Bonjour, on commence par Atlas."), ("Moi", "Je partage mon écran."), ("Eux", "La recette est finie depuis hier.")])
     );
     let first = &desk.sentences(&m.id)[0];
     assert_eq!((first.t0, first.t1, first.channel.as_str()), (Some(1.0), Some(3.0), "them"));
@@ -204,6 +201,10 @@ async fn a_meeting_stopped_before_the_model_came_gets_its_text_from_its_recordin
     assert!((0.0..4.0).contains(&after), "said a second after the start, not when it was written: {after}");
     assert_eq!(desk.text(&m.id), Some(TextState::Written));
     assert_eq!(desk.status(&m.id), "done");
+    let told: Vec<(String, String)> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|e| if let CoreEvent::Notify { title, body, .. } = e { Some((title, body)) } else { None })
+        .collect();
+    assert_eq!(told, [("Transcription prête".to_string(), "Point Hublot".to_string())]);
 }
 
 /// With the microphone alone, only its channel is read.
@@ -314,6 +315,22 @@ async fn a_meeting_listened_to_again_gets_the_text_of_its_first_part() {
     desk.stops(&m.id, 20.0).await;
     desk.works().await;
     assert_eq!(desk.said(&m.id), said(&[("Eux", "Bonjour, on commence par Atlas."), ("Eux", "La recette est finie.")]));
+}
+
+/// The computer was turned off during a first meeting: it ends with its sound, and its text is written once Khairan is open again.
+#[tokio::test]
+async fn a_meeting_cut_by_a_crash_before_its_model_came_gets_its_text() {
+    let desk = Desk::new();
+    let (m, _) = tests::insert_crashed_meeting(&desk.core, false, false);
+    recorded(&m.id, 20.0);
+    desk.core.inner.send_live(LiveCmd::CloseStale);
+    until(|| (desk.status(&m.id) == "ended").then_some(())).await;
+    assert_eq!(desk.core.db().get_meeting(&m.id).unwrap().unwrap().ended_at.as_deref(), Some("2026-11-26T10:00:20+01:00"));
+    until(|| (desk.text(&m.id) == Some(TextState::Waiting)).then_some(())).await;
+    desk.put("model", "");
+    desk.put("them", THEM);
+    desk.works().await;
+    assert_eq!(desk.said(&m.id).len(), 2);
 }
 
 /// No text at all would be worse than before: a confidential meeting has it, and nothing goes to an agent.

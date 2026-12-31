@@ -258,10 +258,23 @@ pub(super) fn note_aside(dir: &Path, at: f64, on: bool) -> std::io::Result<()> {
     note(dir, &JournalLine { at: if on { at } else { at + STILL_ASIDE_S }, opened: None, aside: Some(on) })
 }
 
+/// The lines of a journal. One that cannot be read (cut by a crash, where the recording stops too) or is of a later kind is
+/// passed over.
+fn journal_lines(text: &[u8]) -> Vec<JournalLine> {
+    let read = |line: &str| serde_json::from_str::<JournalLine>(line).ok().filter(|l| l.at.is_finite() && l.at >= 0.0);
+    String::from_utf8_lossy(text).lines().filter_map(read).collect()
+}
+
+/// When each part of the recording in `dir` started: its second, and the time of day.
+pub(super) fn openings(dir: &Path) -> Vec<(f64, jiff::ZonedDateTime)> {
+    let text = std::fs::read(dir.join(JOURNAL)).unwrap_or_default();
+    let opened = |l: &JournalLine| Some((l.at, khairan_protocol::parse_rfc3339(l.opened.as_deref()?)?));
+    journal_lines(&text).iter().filter_map(opened).collect()
+}
+
 /// The asides the journal of `dir` notes, as `[start, end]` in seconds of the recording. One with
-/// no end lasts until the next part of the recording starts, or for ever. A line that cannot be
-/// read (cut by a crash, where the recording stops too) or is of a later kind is passed over. In
-/// doubt, silence: a journal that is there and cannot be read is one aside over everything.
+/// no end lasts until the next part of the recording starts, or for ever. In doubt, silence: a
+/// journal that is there and cannot be read is one aside over everything.
 pub(crate) fn aside_spans(dir: &Path) -> Vec<[f64; 2]> {
     let text = match std::fs::read(dir.join(JOURNAL)) {
         Ok(text) => text,
@@ -273,11 +286,7 @@ pub(crate) fn aside_spans(dir: &Path) -> Vec<[f64; 2]> {
     };
     let mut spans = Vec::new();
     let mut since: Option<f64> = None;
-    for line in String::from_utf8_lossy(&text).lines() {
-        let Ok(line) = serde_json::from_str::<JournalLine>(line) else { continue };
-        if !(line.at.is_finite() && line.at >= 0.0) {
-            continue;
-        }
+    for line in journal_lines(&text) {
         if line.aside == Some(true) {
             since.get_or_insert(line.at);
         } else if (line.aside == Some(false) || line.opened.is_some())

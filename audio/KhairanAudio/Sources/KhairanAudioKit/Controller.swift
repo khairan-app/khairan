@@ -760,7 +760,7 @@ actor Controller {
 
     private func runJobProcess(_ job: JobProcess, line: String, request: FileTranscriptionRequest?,
                                failure: (code: ErrorCode, message: String)) async {
-        if request == nil, let pendingStop {
+        if let pendingStop {
             await pendingStop.value
         }
         if session == nil, activeDictation == nil {
@@ -833,7 +833,7 @@ actor Controller {
             Log.info("file decoded: \(String(format: "%.1f", duration)) s of audio in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
             try cancel.check()
 
-            let recognize = try await fileRecognizer(language: request.language)
+            let recognize = try await fileRecognizer(language: request.language, live: request.live)
             let source: AudioClipSource
             do {
                 source = try WavClipReader(wav)
@@ -878,17 +878,19 @@ actor Controller {
         }
     }
 
-    /// The model that transcribes a file: the end-of-meeting one in `language`, else the live one
-    /// with `language` as its hint (a language the final model does not know).
-    private func fileRecognizer(language: String) async throws -> ([Float]) async throws -> String {
-        do {
-            let final = try await models.finalRecognizer(language: language, captureRunning: session != nil)
-            return { try await final.transcribe($0) }
-        } catch {
-            Log.warn("file transcription: end-of-meeting model unavailable for \(language) (\(error)): live model used")
+    /// The model that transcribes a file: the end-of-meeting one in `language`, else (a language it
+    /// does not know), or when `live`, the live one with `language` as its hint.
+    private func fileRecognizer(language: String, live: Bool) async throws -> ([Float]) async throws -> String {
+        if !live {
+            do {
+                let final = try await models.finalRecognizer(language: language, captureRunning: session != nil)
+                return { try await final.transcribe($0) }
+            } catch {
+                Log.warn("file transcription: end-of-meeting model unavailable for \(language) (\(error)): live model used")
+            }
         }
         guard let live = await models.recognizer() else {
-            throw FileImportError.failed("modèle de transcription indisponible")
+            throw FileImportError.noModel
         }
         return { try await live.transcribeDetailed($0, language: language).text }
     }

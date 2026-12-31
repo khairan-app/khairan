@@ -126,7 +126,7 @@ pub fn run(
         let due = last_report.is_none_or(|t| now.duration_since(t) >= limits.report_every);
         let lag = now.saturating_duration_since(end_instant(start, &u)).saturating_sub(waited);
         if due && skipped > 0.0 {
-            on_error(ErrorCode::AsrFailed, skipped_message(skipped), true);
+            on_error(ErrorCode::AsrSkipped, skipped_message(skipped), true);
             skipped = 0.0;
             last_report = Some(now);
         } else if due && lag >= limits.warn_lag {
@@ -145,7 +145,7 @@ pub fn run(
     }
     // The last word: whatever was skipped and not reported yet, whatever the interval.
     if skipped > 0.0 {
-        on_error(ErrorCode::AsrFailed, skipped_message(skipped), true);
+        on_error(ErrorCode::AsrSkipped, skipped_message(skipped), true);
     }
 }
 
@@ -294,7 +294,7 @@ mod tests {
         assert!(done[0] > 5.0 && done[1] > 7.0, "the newest speech is kept: {done:?}");
         assert_eq!(reports.len(), 1, "{reports:?}");
         let (code, message, recoverable) = &reports[0];
-        assert_eq!((*code, *recoverable), (ErrorCode::AsrFailed, true));
+        assert_eq!((*code, *recoverable), (ErrorCode::AsrSkipped, true));
         assert!(message.starts_with("Transcription incomplète : 3 s de parole n'ont pas été transcrits"), "{message}");
     }
 
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(done.len(), 1, "{done:?}");
         assert_eq!(reports.len(), 1, "{reports:?}");
         let (code, message, recoverable) = &reports[0];
-        assert_eq!((*code, *recoverable), (ErrorCode::AsrFailed, true));
+        assert_eq!((*code, *recoverable), (ErrorCode::AsrSkipped, true));
         assert!(message.starts_with("Transcription incomplète : 4 s de parole n'ont pas été transcrits"), "{message}");
     }
 

@@ -59,7 +59,7 @@ pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope, WIKILINK};
 pub(crate) use chapters::{NewChapter, NewSuggestion};
 pub(crate) use drain::Drainer;
 pub use extracts::{ExtractFilter, MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
-pub(crate) use jobs::{AbandonedJob, RecoveredJobs};
+pub(crate) use jobs::{AbandonedJob, RecoveredJobs, TEXT_TRIES};
 pub(crate) use links::Candidate;
 pub(crate) use meetings::AgentSession;
 pub(crate) use merges::MergedMeeting;

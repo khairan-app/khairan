@@ -12,7 +12,9 @@ mod dictation_here_tests;
 #[cfg(test)]
 mod dictation_tests;
 mod events;
-#[cfg(all(test, unix))]
+mod from_recording;
+#[cfg(test)]
+#[cfg(unix)]
 mod from_recording_tests;
 mod post_meeting;
 mod recorder;
@@ -28,6 +30,7 @@ mod stop_tests;
 mod tests;
 
 pub use crate::sidecar::{InAppRecorder, RecorderChannels};
+pub(crate) use from_recording::{NoModel, write_from_recording};
 pub(crate) use post_meeting::{diarize, retranscribe, voice_at};
 pub(crate) use recorder::transcribe_rest;
 
@@ -179,6 +182,17 @@ pub(crate) enum LiveCmd {
     DropRest {
         meeting_id: String,
     },
+    /// The recording of a meeting that is over, to transcribe. `events` hears what the sidecar says of it, and is dropped once
+    /// nobody transcribes it: a meeting is listened to, or the sidecar is gone.
+    TranscribeFile {
+        id: String,
+        request: SidecarCommand,
+        events: mpsc::UnboundedSender<SidecarEvent>,
+    },
+    /// The file asked for under this id is not wanted any more.
+    CancelFile {
+        id: String,
+    },
     /// Redemande l'état des permissions au sidecar.
     RefreshPermissions,
     /// Déclenche l'invite système d'un droit.
@@ -206,6 +220,15 @@ const ASIDE_ECHO_GUARD: Duration = crate::wake::assembler::STOP_FLUSH_AFTER;
 
 /// Everyone heard by the only microphone of an in-person meeting, until the speakers are told apart.
 const ROOM_SPEAKER: &str = "Salle";
+
+/// Whose the sentences of a channel are, until the speakers are told apart.
+fn speaker_of(m: &Meeting, me: bool) -> &'static str {
+    match (me, m.in_person()) {
+        (true, true) => ROOM_SPEAKER,
+        (true, false) => "Moi",
+        (false, _) => "Eux",
+    }
+}
 
 /// A transcribed sentence received from the sidecar (`SidecarEvent::Segment`).
 struct IncomingSegment<'a> {
@@ -242,6 +265,10 @@ struct Session {
     /// The phone has no room left for the recording: the meeting ends by itself.
     no_space: bool,
     unsaved: recorder::Unsaved,
+    /// What is said in the meeting listened to and may be in its recording only.
+    unwritten: from_recording::Unwritten,
+    /// The recording that the sidecar transcribes for a job, and who hears of it.
+    file: Option<(String, mpsc::UnboundedSender<SidecarEvent>)>,
     /// Appels en cours (app, titre), du plus ancien au plus récent.
     calls: Vec<(String, Option<String>)>,
     /// Micro demandé au sidecar (UID, `None` = défaut du système).
@@ -358,6 +385,8 @@ impl Session {
             user_stop: false,
             no_space: false,
             unsaved: Default::default(),
+            unwritten: Default::default(),
+            file: None,
             calls: vec![],
             input_device: None,
             next_confidential: false,

@@ -28,6 +28,8 @@ pub enum FileError {
     Protected,
     Empty(String),
     Cancelled,
+    /// The transcription model is not there, and why: its download failed.
+    NoModel(String),
     Failed(String),
 }
 
@@ -39,6 +41,7 @@ impl FileError {
             FileError::Protected => ErrorCode::FileProtected,
             FileError::Empty(_) => ErrorCode::FileEmpty,
             FileError::Cancelled => ErrorCode::FileCancelled,
+            FileError::NoModel(_) => ErrorCode::FileNoModel,
             FileError::Failed(_) => ErrorCode::FileFailed,
         }
     }
@@ -51,6 +54,7 @@ impl FileError {
             FileError::Protected => "Fichier protégé (DRM) : son audio ne peut pas être lu.".into(),
             FileError::Empty(why) => format!("Aucun son exploitable : {why}"),
             FileError::Cancelled => "Transcription du fichier annulée.".into(),
+            FileError::NoModel(why) => format!("Modèle de transcription indisponible : {why}"),
             FileError::Failed(why) => format!("Transcription du fichier impossible : {why}"),
         }
     }

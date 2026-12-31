@@ -1,5 +1,6 @@
 //! Session lifecycle: sidecar process, meeting creation, start and end.
 
+use super::from_recording::Unwritten;
 use super::post_meeting::diarize_file;
 use super::*;
 use crate::model::JobKind;
@@ -93,17 +94,23 @@ impl Session {
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id).filter(|d| d.is_dir());
         // Before the repair, which writes in the file: the recorder inside the app may be far ahead of the text.
         let heard = dir.as_deref().filter(|_| self.records_itself()).and_then(recording::last_written);
-        if let Some(dir) = dir
+        if let Some(dir) = dir.clone()
             && let Err(e) = tokio::task::spawn_blocking(move || recording::repair_interrupted_recordings(&dir)).await
         {
             tracing::warn!("recordings of meeting {} not repaired: {e}", m.id);
         }
         let last_ts = if heard.is_some() { heard } else { self.inner.db.last_segment_ts(&m.id)? };
-        let ended_at = stale_meeting_end(&m.started_at, last_ts.as_deref(), self.inner.db.max_segment_end_s(&m.id)?);
+        // Nothing was written: what a computer heard is in its recording only, which says how long it listened.
+        let unwritten = last_ts.is_none() && !self.records_itself();
+        let end_s = match dir.filter(|_| unwritten) {
+            Some(dir) => ["me.wav", "them.wav"].iter().filter_map(|f| recording::seconds(&dir.join(f))).reduce(f64::max).map(f64::floor),
+            None => self.inner.db.max_segment_end_s(&m.id)?,
+        };
+        let ended_at = stale_meeting_end(&m.started_at, last_ts.as_deref(), end_s);
         self.inner.db.end_meeting(&m.id, &ended_at)?;
         tracing::info!("meeting {} left live closed at {ended_at}", m.id);
         self.left = Some(m.id.clone());
-        if let Err(e) = self.after_end(&m, false, false) {
+        if let Err(e) = self.after_end(&m, Ended { unwritten, ..Default::default() }) {
             tracing::warn!("meeting {} closed at {ended_at}, but its processing was not queued: {e:#}", m.id);
         }
         Ok(())
@@ -474,6 +481,8 @@ impl Session {
         let speaker_offset = said.iter().filter_map(|s| s.speaker.strip_prefix("Eux-")?.parse::<u32>().ok()).max().unwrap_or(0);
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), id).context("identifiant de réunion invalide")?;
         let recorded = ["me.wav", "them.wav"].iter().any(|f| recording::has_readable_wav(&dir.join(f)));
+        // Read before the job that was to write it is withdrawn.
+        let unwritten = self.inner.db.recorded_here(id)?.is_some_and(|here| here.text != crate::context::TextState::Written);
         // The recording is gone (retention): what is appended starts after the silence standing for
         // the sentences already there, which are not transcribed again from it.
         if !recorded && t_max > 0.0 {
@@ -494,7 +503,7 @@ impl Session {
             }
         }
         let fresh = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
-        let how = Begin::Resume { t_max, speaker_offset, ended_at: m.ended_at.clone(), status: m.status.clone() };
+        let how = Begin::Resume { t_max, speaker_offset, unwritten, ended_at: m.ended_at.clone(), status: m.status.clone() };
         let resumed = self.begin_meeting(fresh, how).await?;
         self.next_confidential = false;
         tracing::info!("meeting {id} resumed after its stop");
@@ -530,6 +539,7 @@ impl Session {
         self.t_max = t_max;
         self.speaker_offset = speaker_offset;
         self.end_at = None;
+        self.unwritten = Unwritten::new(matches!(how, Begin::Resume { unwritten: true, .. }));
         // A meeting always starts out of aside: the session's flag goes with the published one.
         self.aside = false;
         self.aside_flush_at = None;
@@ -561,6 +571,7 @@ impl Session {
         // A recording import running would compete with live transcription, which cannot be
         // redone: it is cancelled, without waiting for its sidecar to stop (#954).
         crate::recording_import::cancel_for_listening(&self.inner);
+        self.leave_file();
         // The window of the previous stop is no longer wanted, and no other meeting can be resumed
         // (a key left behind is harmless: nothing is resumable while a meeting is live, and the
         // next stop overwrites it).
@@ -691,10 +702,12 @@ impl Session {
             self.send(SidecarCommand::Mute { on: false });
             self.inner.set_live_state(|s| s.mic_muted = false);
         }
-        let by_user = std::mem::take(&mut self.user_stop);
-        let no_space = std::mem::take(&mut self.no_space);
-        self.after_end(&m, by_user, no_space)?;
-        Ok(())
+        let how = Ended {
+            by_user: std::mem::take(&mut self.user_stop),
+            no_space: std::mem::take(&mut self.no_space),
+            unwritten: std::mem::take(&mut self.unwritten).something(),
+        };
+        self.after_end(&m, how)
     }
 
     async fn retire_draining_sidecar(&mut self) {
@@ -730,8 +743,10 @@ impl Session {
     }
 
     /// After the end: diarization, then the summary when it is written automatically (never for a
-    /// confidential meeting without the local AI). `by_user`: see [`Session::stop_by_user`].
-    pub(super) fn after_end(&self, m: &Meeting, by_user: bool, no_space: bool) -> Result<()> {
+    /// confidential meeting without the local AI). What is still to be written of the meeting is
+    /// read in its recording first, whatever the settings: it has no other text.
+    pub(super) fn after_end(&self, m: &Meeting, how: Ended) -> Result<()> {
+        let Ended { by_user, no_space, unwritten } = how;
         if self.records_itself() {
             return self.after_recorded(m, by_user, no_space);
         }
@@ -745,8 +760,13 @@ impl Session {
         let report = self.inner.settings().report.clone();
         // No context window for a confidential meeting (D-001).
         let prompt = by_user && report.ask_context_on_stop && !fresh.confidential;
+        let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id);
+        let readable = |file: &str| dir.as_deref().is_some_and(|d| recording::has_readable_wav(&d.join(file)));
+        let other = if fresh.in_person() { "them.wav" } else { "me.wav" };
+        let from_recording =
+            unwritten && self.inner.sidecar_spec.is_some() && (readable(diarize_file(&fresh)) || (!fresh.in_person() && readable(other)));
         // Confidential: processed only when the local AI writes its summary (D-001).
-        if fresh.confidential && !self.inner.confidential_local_summary() {
+        if fresh.confidential && !self.inner.confidential_local_summary() && !from_recording {
             self.inner.db.set_meeting_status(&m.id, "done")?;
             // Nothing else to process: with a 0-day retention, its recording goes now.
             self.release_audio(&m.id);
@@ -756,17 +776,17 @@ impl Session {
                 let until = crate::db::utc_in(crate::report::STOP_WINDOW_HOLD_S);
                 self.inner.summary_holds.lock().unwrap_or_else(|e| e.into_inner()).insert(m.id.clone(), until);
             }
-            let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id);
-            let readable = |file: &str| dir.as_deref().is_some_and(|d| recording::has_readable_wav(&d.join(file)));
-            let other = if fresh.in_person() { "them.wav" } else { "me.wav" };
             // The diarize job first retranscribes both channels with the final model.
             let retranscribed = self.inner.settings().final_language().is_some();
             // A diarization still to come queues the summary once it is over.
             let diarizing = self.inner.db.has_job(JobKind::Diarize, &m.id, &["pending", "running"])?;
-            if !diarizing && self.sidecar.is_some() && (readable(diarize_file(&fresh)) || (retranscribed && readable(other))) {
-                // The window offers this summary on request: what it chooses is for the next
-                // meetings, even when this one's speakers are still being told apart (#1292).
-                let payload = match prompt && !report.auto_summary {
+            // The window offers this summary on request: what it chooses is for the next
+            // meetings, even when this one's speakers are still being told apart (#1292).
+            let on_request = prompt && !report.auto_summary;
+            if from_recording {
+                self.inner.db.enqueue_unwritten_text(&m.id, on_request)?;
+            } else if !diarizing && self.sidecar.is_some() && (readable(diarize_file(&fresh)) || (retranscribed && readable(other))) {
+                let payload = match on_request {
                     true => serde_json::json!({ crate::jobs::ON_REQUEST: true }),
                     false => serde_json::json!({}),
                 };
@@ -781,7 +801,7 @@ impl Session {
             self.inner.jobs_notify.notify_one();
             self.inner.emit(CoreEvent::Notify {
                 title: self.inner.tr("Réunion terminée", "Meeting ended"),
-                body: self.ended_body(&fresh, &report),
+                body: if from_recording { self.text_to_come() } else { self.ended_body(&fresh, &report) },
                 route: Some(format!("/meetings/{}", m.id)),
             });
         }
@@ -797,6 +817,13 @@ impl Session {
         if let Err(e) = crate::maintenance::release_audio_if_done(&self.inner, meeting_id) {
             tracing::warn!("cannot tell whether the audio of meeting {meeting_id} may be deleted: {e:#}");
         }
+    }
+
+    fn text_to_come(&self) -> String {
+        self.inner.tr(
+            "Son texte sera écrit depuis l'enregistrement, dès que le modèle de transcription sera prêt.",
+            "Its text will be written from the recording as soon as the transcription model is ready.",
+        )
     }
 
     /// Body of the "Meeting ended" notification: it promises a summary only when one is written
@@ -835,9 +862,20 @@ impl Session {
 enum Begin {
     /// A new or a planned meeting.
     New { call_title: Option<String> },
-    /// A stopped meeting listened to again: where its timeline and speaker labels stand, and what
-    /// to put back if the capture cannot start.
-    Resume { t_max: f64, speaker_offset: u32, ended_at: Option<String>, status: String },
+    /// A stopped meeting listened to again: where its timeline and speaker labels stand, whether
+    /// something said before is not written yet, and what to put back if the capture cannot start.
+    Resume { t_max: f64, speaker_offset: u32, unwritten: bool, ended_at: Option<String>, status: String },
+}
+
+/// How a meeting ended.
+#[derive(Default, Clone, Copy)]
+pub(super) struct Ended {
+    /// See [`Session::stop_by_user`].
+    pub(super) by_user: bool,
+    /// The phone has no room left.
+    pub(super) no_space: bool,
+    /// Something said in it is in its recording only.
+    pub(super) unwritten: bool,
 }
 
 /// End time of a meeting left live by a crash, a logout or a quit that could not wait: its last

@@ -804,7 +804,7 @@ fn attribution_des_intervenants() {
 
 /// A meeting left live by a crash: started at 10:00, with sentences until 10:40:12 when
 /// `sentences`, and an empty recording made at Start in its cache folder, which it returns.
-fn insert_crashed_meeting(core: &crate::core::Core, sentences: bool, in_person: bool) -> (Meeting, std::path::PathBuf) {
+pub(super) fn insert_crashed_meeting(core: &crate::core::Core, sentences: bool, in_person: bool) -> (Meeting, std::path::PathBuf) {
     let mut m = test_meeting(&format!("crashed-{}", uuid::Uuid::new_v4()));
     m.started_at = "2026-11-26T10:00:00+01:00".into();
     m.call_app = in_person.then(|| "room".into());

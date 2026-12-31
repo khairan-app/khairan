@@ -5,7 +5,7 @@ use super::rows::{SEGMENT_COLS, segment_row};
 use crate::model::*;
 use crate::now_iso;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 /// True if the meeting exists (checked before writing a row that refers to it, so that an unknown
 /// id gets a readable error instead of SQLite's foreign key failure).
@@ -41,6 +41,30 @@ pub(crate) struct NewNote<'a> {
     pub ts: Option<&'a str>,
 }
 
+fn insert(t: &Transaction<'_>, s: &NewSegment) -> rusqlite::Result<Segment> {
+    let seq: i64 = t.query_row("SELECT COALESCE(MAX(seq),0)+1 FROM segments WHERE meeting_id=?1", [&s.meeting_id], |r| r.get(0))?;
+    t.execute(
+        "INSERT INTO segments (meeting_id, seq, ts, t0, t1, channel, speaker, text, private, is_echo) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        params![s.meeting_id, seq, s.ts, s.t0, s.t1, s.channel, s.speaker, s.text, s.private as i64, s.is_echo as i64],
+    )?;
+    Ok(Segment {
+        id: t.last_insert_rowid(),
+        meeting_id: s.meeting_id.clone(),
+        seq,
+        ts: s.ts.clone(),
+        t0: s.t0,
+        t1: s.t1,
+        channel: s.channel.clone(),
+        speaker: s.speaker.clone(),
+        text: s.text.clone(),
+        private: s.private,
+        is_echo: s.is_echo,
+        request_id: None,
+        original_text: None,
+    })
+}
+
 impl Db {
     // ---------------------------------------------------------------- segments
 
@@ -57,29 +81,14 @@ impl Db {
     }
 
     pub fn insert_segment(&self, s: &NewSegment) -> Result<Segment> {
-        self.tx(|t| {
-            let seq: i64 = t.query_row("SELECT COALESCE(MAX(seq),0)+1 FROM segments WHERE meeting_id=?1", [&s.meeting_id], |r| r.get(0))?;
-            t.execute(
-                "INSERT INTO segments (meeting_id, seq, ts, t0, t1, channel, speaker, text, private, is_echo) \
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-                params![s.meeting_id, seq, s.ts, s.t0, s.t1, s.channel, s.speaker, s.text, s.private as i64, s.is_echo as i64],
-            )?;
-            let id = t.last_insert_rowid();
-            Ok(Segment {
-                id,
-                meeting_id: s.meeting_id.clone(),
-                seq,
-                ts: s.ts.clone(),
-                t0: s.t0,
-                t1: s.t1,
-                channel: s.channel.clone(),
-                speaker: s.speaker.clone(),
-                text: s.text.clone(),
-                private: s.private,
-                is_echo: s.is_echo,
-                request_id: None,
-                original_text: None,
-            })
+        self.tx(|t| insert(t, s))
+    }
+
+    /// Writes sentences of a meeting, all of them or none; none once it is in the trash.
+    pub(crate) fn insert_segments(&self, meeting_id: &str, sentences: &[NewSegment]) -> Result<Vec<Segment>> {
+        self.tx(|t| match meeting_exists(t, meeting_id)? {
+            true => sentences.iter().map(|s| insert(t, s)).collect(),
+            false => Ok(vec![]),
         })
     }
 
