@@ -53,6 +53,7 @@ Var KhairanUpdates
 
 ; Inserted by the template once its variables and names are defined, which is too early here.
 !macro NSIS_HOOK_PREFINISHPAGE
+  VIAddVersionKey "CompanyName" "${MANUFACTURER}"
   Function KhairanAfterWelcome
     ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
     ${If} $0 != ""

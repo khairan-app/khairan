@@ -336,6 +336,12 @@ jobs:
           grep -q '^sherpa-onnx ' "$DIR/third-party-licenses.txt" || { echo "::error::the licenses of the libraries are not in third-party-licenses.txt"; exit 1; }
           "$DIR/khairan-app.exe" --version && "$DIR/khairan-audio.exe" --version && "$DIR/khairan-llm.exe" --version
           "$DIR/khairan.exe" --help >/dev/null
+          # Windows shows it to the user: which program listens to the microphone, and whose each one is in the task manager.
+          for F in "$DIR"/khairan*.exe "$FILE"; do
+            SAID=$(PROGRAM="$(cygpath -w "$F")" powershell -NoProfile -Command '$v = (Get-Item $env:PROGRAM).VersionInfo; $v.ProductName, $v.FileVersion, $v.CompanyName -join [char]124' | tr -d '\r')
+            test "$SAID" = "Khairan|$VERSION|The Khairan contributors <contact@khairan.app>" \
+              || { echo "::error::${F##*/} says of itself: $SAID"; exit 1; }
+          done
           # Its programs start on a computer that never had Microsoft's Visual C++ package (Makefile, PROGRAM_ENV).
           if RUNTIME=$(grep -aoiE '(vcruntime|msvcp|concrt|vcomp)[a-z0-9_]*[.]dll' "$DIR"/*.exe); then
             echo "::error::programs that need the Visual C++ package:" $RUNTIME; exit 1
