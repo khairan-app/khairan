@@ -39,7 +39,7 @@ pub(super) struct CalendarRequests {
     queued: VecDeque<QueuedCalendarRequest>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl CalendarRequests {
     /// When the request being answered went out.
     pub(super) fn sent_at(&self) -> Option<Instant> {
