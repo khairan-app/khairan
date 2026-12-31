@@ -975,28 +975,6 @@ jobs:
           if grep -i '"khairan-app.exe"' <<<"$PROCS"; then
             echo "::error::the old app still runs after the second install"; exit 1
           fi
-          # On a disk that has filled up since, the version that is there stays whole, whenever that happens: the installer used
-          # to take the old programs away before it unpacked the new ones, and nobody had Khairan any more.
-          # The byte tells an install that went through: the same version takes the place of itself.
-          for _ in $(seq 30); do { echo >>"$DIR/khairan-audio.exe"; } 2>/dev/null && break; sleep 1; done
-          WHOLE=$(sha256sum "$DIR"/*)
-          fill() { fsutil.exe file createnew 'C:\fill.bin' $(($(df --output=avail -B1 "$DIR" | tail -1) - 100 * 1024 * 1024)); }
-          fill
-          CODE=0
-          "./${SETUP[0]}" /S || CODE=$?
-          rm -f /c/fill.bin
-          test "$CODE" = 3 && test "$(sha256sum "$DIR"/*)" = "$WHOLE" \
-            || { echo "::error::on a nearly full disk, the installer answered $CODE and left:"; ls -l "$DIR"; exit 1; }
-          "./${SETUP[0]}" /S &
-          INSTALL=$!
-          # It unpacks for several seconds. Its files are not looked at: opened at the wrong moment, one of them would stop it.
-          sleep 1
-          fill
-          CODE=0
-          wait "$INSTALL" || CODE=$?
-          rm -f /c/fill.bin
-          test "$CODE" != 0 && test "$(sha256sum "$DIR"/*)" = "$WHOLE" \
-            || { echo "::error::on a disk that filled up while it unpacked, the installer answered $CODE and left:"; ls -l "$DIR"; exit 1; }
           # A program that has just ended, or that Windows still scans after the install, keeps its file for a moment.
           for _ in $(seq 30); do { : >>"$DIR/khairan-app.exe"; } 2>/dev/null && break; sleep 1; done
           { : >>"$DIR/khairan-app.exe"; } || { echo "::error::$DIR/khairan-app.exe is still in use before the uninstall"; exit 1; }
@@ -1084,6 +1062,42 @@ jobs:
               if ($said -notmatch $text) { throw "the window of the uninstaller does not say: $text" }
             }
           }
+      # An update used to take the old programs away before it unpacked the new ones: a disk that filled up left nobody with
+      # Khairan. On a small disk of its own, since Windows takes half a minute to give back the room of a file of 80 GB.
+      - name: On a disk that is full, or fills up meanwhile, an update leaves the version that was there
+        timeout-minutes: 8
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          SETUP=(target/debug/bundle/nsis/*-setup.exe)
+          printf '%s\r\n' 'create vdisk file=C:\small.vhdx maximum=1500 type=expandable' 'select vdisk file=C:\small.vhdx' \
+            'attach vdisk' 'create partition primary' 'format fs=ntfs quick' 'assign letter=K' > "$RUNNER_TEMP/disk.txt"
+          diskpart.exe /s "$(cygpath -w "$RUNNER_TEMP/disk.txt")"
+          mkdir /k/temp
+          export TEMP='K:\temp' TMP='K:\temp'
+          "./${SETUP[0]}" /S '/D=K:\Khairan'
+          # The byte tells an install that went through: the same version takes the place of itself.
+          echo >>/k/Khairan/khairan-audio.exe
+          WHOLE=$(sha256sum /k/Khairan/*)
+          # Leaves so many megabytes.
+          fill() { rm -f /k/fill.bin; fsutil.exe file createnew 'K:\fill.bin' $(($(df --output=avail -B1 /k | tail -1) - $1 * 1024 * 1024)); }
+          fill 100
+          CODE=0
+          "./${SETUP[0]}" /S '/D=K:\Khairan' || CODE=$?
+          rm /k/fill.bin
+          test "$CODE" = 3 && test "$(sha256sum /k/Khairan/*)" = "$WHOLE" \
+            || { echo "::error::on a nearly full disk, the installer answered $CODE and left:"; ls -l /k/Khairan; exit 1; }
+          "./${SETUP[0]}" /S '/D=K:\Khairan' &
+          INSTALL=$!
+          # It unpacks for several seconds. Its files are not looked at: opened at the wrong moment, one of them would stop it.
+          sleep 1
+          # Asked again when the installer took some of that room meanwhile.
+          until fill 20; do :; done
+          CODE=0
+          wait "$INSTALL" || CODE=$?
+          rm /k/fill.bin
+          test "$CODE" != 0 && test "$(sha256sum /k/Khairan/*)" = "$WHOLE" \
+            || { echo "::error::on a disk that filled up while it unpacked, the installer answered $CODE and left:"; ls -l /k/Khairan; exit 1; }
 
   # scripts/install.sh ships with each release to every new user (README): run it for real, as a new
   # user would, against the latest published release, on a fresh Ubuntu 22.04 (the oldest glibc
