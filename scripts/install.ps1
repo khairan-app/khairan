@@ -210,6 +210,23 @@ function Get-File([string]$Url, [string]$Path) {
     Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Path -Headers @{ 'User-Agent' = 'khairan-installer' }
 }
 
+# The version of the latest release. Its page, on $Site, leads to that of its tag. GitHub's API gives it too, but to sixty
+# requests an hour from one address, that of a whole company.
+function Get-LatestVersion([string]$Site) {
+    $nothing = "could not find the latest release of $Repo"
+    $request = [System.Net.WebRequest]::Create("$Site/$Repo/releases/latest")
+    $request.UserAgent = 'khairan-installer'
+    try {
+        $response = $request.GetResponse()
+    } catch {
+        Stop-Install "${nothing}: $($_.Exception.GetBaseException().Message)"
+    }
+    $page = $response.ResponseUri.AbsoluteUri
+    $response.Close()
+    if ($page -notmatch '/releases/tag/v([^/]+)$') { Stop-Install "$nothing." }
+    return $Matches[1]
+}
+
 # Runs the installer, silent and per user, and answers its exit code. It closes a running Khairan itself, and opens again the one
 # that was opened meanwhile: Start-Process -Wait would wait for that one too, as for all that a program starts.
 function Invoke-Installer([string]$Installer) {
@@ -234,12 +251,7 @@ function Install-Steno([string]$Wanted) {
     [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
 
     $v = $Wanted
-    if (-not $v) {
-        $latest = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Repo/releases/latest" `
-            -Headers @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'khairan-installer' }
-        $v = [string]$latest.tag_name
-        if (-not $v) { Stop-Install "could not find the latest release of $Repo." }
-    }
+    if (-not $v) { $v = Get-LatestVersion 'https://github.com' }
     if ($v.StartsWith('v')) { $v = $v.Substring(1) }
     if (-not (Test-ReleaseVersion $v)) { Stop-Install "invalid version: $v (expected X.Y.Z)" }
 

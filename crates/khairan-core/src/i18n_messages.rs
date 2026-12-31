@@ -698,6 +698,10 @@ static TABLE: &[(&str, &str)] = &[
         "le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire",
         "your network's proxy asks you to sign in, which Khairan cannot do",
     ),
+    (
+        "GitHub n'accepte qu'un nombre limité de demandes par heure depuis un même réseau. Réessayez dans une heure.",
+        "GitHub only takes a limited number of requests an hour from one network. Try again in an hour.",
+    ),
     ("GitHub a répondu {}", "GitHub responded {}"),
     ("git introuvable", "git not found"),
     ("git {} : {}", "git {}: {}"),

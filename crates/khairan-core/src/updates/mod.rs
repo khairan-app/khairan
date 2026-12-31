@@ -224,42 +224,103 @@ fn release_date(at: &str) -> Option<String> {
 /// Latest published release: that of [`REPO`], or of [`LEGACY_REPO`] while [`REPO`] has none
 /// (before the move). `Ok(None)`: no release published.
 fn fetch_latest() -> Result<Option<Release>> {
-    match fetch_latest_of(REPO)? {
+    match latest_of(REPO, cfg!(windows), ask)? {
         Some(release) => Ok(Some(release)),
-        None => fetch_latest_of(LEGACY_REPO),
+        None => latest_of(LEGACY_REPO, cfg!(windows), ask),
     }
 }
 
-/// Latest published release of `repo`. `Ok(None)`: no release published, or no such repository.
-/// A redirection (renamed or moved repository) is followed, over https only.
-fn fetch_latest_of(repo: &str) -> Result<Option<Release>> {
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").context("curl introuvable")?);
-    curl.args(latest_args(&url)).args(crate::paths::curl_through(khairan_protocol::proxy::for_url(&url)));
-    let out = curl.output().context("curl introuvable")?;
-    read_latest(&out.stdout, &out.stderr)
+/// Latest published release of `repo`, from what `ask` brings of an address. `Ok(None)`: no release published, or no
+/// such repository.
+fn latest_of(repo: &str, on_windows: bool, ask: impl Fn(&str) -> Result<Answer>) -> Result<Option<Release>> {
+    let api = ask(&format!("https://api.github.com/repos/{repo}/releases/latest"))?;
+    if api.over_the_limit() {
+        return latest_by_its_page(repo, on_windows, ask);
+    }
+    match api.found()? {
+        Some(answer) => parse_release(&answer.body),
+        None => Ok(None),
+    }
 }
 
-/// curl arguments of [`fetch_latest_of`]: the answer of GitHub, then its status on a line of its own.
-fn latest_args(url: &str) -> Vec<&str> {
-    let mut args = vec!["-sS", "-L", "--proto-redir", "=https", "--max-redirs", "3", "--max-time", "20", "-w", "\n%{http_code}"];
-    args.extend(["-H", "Accept: application/vnd.github+json", "-H", "User-Agent: khairan-updater"]);
+/// [`latest_of`] when the API refuses for its limit: the page of the latest release leads to that of its tag. Its notes and its
+/// date are in the API alone.
+fn latest_by_its_page(repo: &str, on_windows: bool, ask: impl Fn(&str) -> Result<Answer>) -> Result<Option<Release>> {
+    let releases = format!("https://github.com/{repo}/releases");
+    let Some(page) = ask(&format!("{releases}/latest"))?.found()? else { return Ok(None) };
+    let tag = page.address.rsplit_once("/releases/tag/").map(|(_, tag)| tag);
+    let Some(tag) = tag.filter(|tag| tag.strip_prefix('v').is_some_and(valid_version)) else { return Ok(None) };
+    // The list of their hashes names its files ([`made_for`]).
+    let sums = if on_windows { ask(&format!("{releases}/download/{tag}/SHA256SUMS"))?.found()? } else { None };
+    let files = sums.iter().flat_map(|sums| sums.body.lines()).filter_map(|line| line.split_once("  "));
+    let release = Release {
+        tag_name: tag.into(),
+        html_url: Some(page.address.clone()),
+        body: None,
+        published_at: None,
+        draft: false,
+        prerelease: false,
+        assets: files.map(|(_, name)| Asset { name: name.into() }).collect(),
+    };
+    Ok(made_for(&release, on_windows).then_some(release))
+}
+
+/// What GitHub answers.
+struct Answer {
+    body: String,
+    /// The address that answered: a redirection (renamed or moved repository) was followed.
+    address: String,
+    status: String,
+}
+
+impl Answer {
+    /// Without an account, GitHub's API takes sixty requests an hour from one address: that of a whole company. A web filter
+    /// answers 403 too.
+    fn over_the_limit(&self) -> bool {
+        self.status == "429" || (self.status == "403" && self.body.contains("rate limit"))
+    }
+
+    /// This answer, or `None` when GitHub knows no such thing.
+    fn found(self) -> Result<Option<Answer>> {
+        if self.over_the_limit() {
+            bail!("GitHub n'accepte qu'un nombre limité de demandes par heure depuis un même réseau. Réessayez dans une heure.");
+        }
+        match self.status.as_str() {
+            "200" => Ok(Some(self)),
+            "404" => Ok(None),
+            status => bail!("GitHub a répondu {status}"),
+        }
+    }
+}
+
+/// Asks `url` with curl.
+fn ask(url: &str) -> Result<Answer> {
+    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").context("curl introuvable")?);
+    curl.args(ask_args(url)).args(crate::paths::curl_through(khairan_protocol::proxy::for_url(url)));
+    let out = curl.output().context("curl introuvable")?;
+    read_answer(out.status.success(), &out.stdout, &out.stderr)
+}
+
+/// curl arguments of [`ask`]: what is answered, then the address that did and its status, on lines of their own. A
+/// redirection is followed over https only. No `Accept`: with that of the API, a page of the site answers 406.
+fn ask_args(url: &str) -> Vec<&str> {
+    let mut args = vec!["-sS", "-L", "--proto-redir", "=https", "--max-redirs", "3", "--max-time", "20"];
+    args.extend(["-w", "\n%{url_effective}\n%{http_code}", "-H", "User-Agent: khairan-updater"]);
     args.extend(crate::paths::CURL_OPTIONS);
     args.push(url);
     args
 }
 
-/// What [`latest_args`] brought: the release, or why there is none to read.
-fn read_latest(stdout: &[u8], stderr: &[u8]) -> Result<Option<Release>> {
-    let text = String::from_utf8_lossy(stdout);
-    let (body, code) = text.rsplit_once('\n').unwrap_or((&text, ""));
-    match code.trim() {
-        "200" => parse_release(body),
-        "404" => Ok(None),
-        // 000: no answer came.
-        "" | "000" => bail!("GitHub injoignable : {}", crate::paths::why_curl_failed(&String::from_utf8_lossy(stderr))),
-        c => bail!("GitHub a répondu {c}"),
+/// What [`ask_args`] brought, or why nothing came. One that is not `whole` is told as nothing: what it lacks would pass for
+/// what is not published.
+fn read_answer(whole: bool, stdout: &[u8], stderr: &[u8]) -> Result<Answer> {
+    if !whole {
+        bail!("GitHub injoignable : {}", crate::paths::why_curl_failed(&String::from_utf8_lossy(stderr)));
     }
+    let text = String::from_utf8_lossy(stdout);
+    let (rest, status) = text.rsplit_once('\n').unwrap_or((&text, ""));
+    let (body, address) = rest.rsplit_once('\n').unwrap_or((rest, ""));
+    Ok(Answer { body: body.into(), address: address.trim().into(), status: status.trim().into() })
 }
 
 impl Inner {

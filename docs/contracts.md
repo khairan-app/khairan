@@ -4366,15 +4366,20 @@ not decode gives no reference.
 ### Update metadata
 
 The description of the latest release, read from GitHub's API when checking for updates
-(`crates/khairan-core/src/updates/mod.rs`): that of `GetSteno/Steno`, or of `NakileSolutions/Steno`
-(where versions up to 1.0.1 were published, `docs/decisions.md` D-010) while the former has none;
-only a strict `vX.Y.Z` tag is offered. On Windows, a release that does not hold
-`Khairan-X.Y.Z-windows-x64-setup.exe` counts as none. What the interface is given (`UpdateStatus`): `url`, the
-release page, only when it is an https link of at most 500 bytes that passes the link check and
-points to the releases of one of those two repositories
-(`https://github.com/<repository>/releases/…`), `null` otherwise; `notes`, the release's body as a
-multi-line text cut at 20,000 characters (`null` when empty); `published_at` only when it is an RFC
-3339 time of at most 64 bytes, `null` otherwise.
+(`crates/khairan-core/src/updates/mod.rs`): that of `khairan-app/khairan`, or of `GetSteno/Steno`
+(its name before, `docs/decisions.md` D-015) while the former has none; only a strict `vX.Y.Z` tag is
+offered. On Windows, a release that does not hold `Khairan-X.Y.Z-windows-x64-setup.exe` counts as none.
+
+The API takes sixty requests an hour from one address without an account, and a whole company may have
+one address. Once it refuses for that, the release is read from its page: its tag is in the address that
+`https://github.com/<repository>/releases/latest` leads to and, on Windows, the names of its files are
+in its `SHA256SUMS`. `notes` and `published_at` are then `null`.
+
+What the interface is given (`UpdateStatus`): `url`, the release page, only when it is an https link of
+at most 500 bytes that passes the link check and points to the releases of one of those repositories or
+of `NakileSolutions/Steno` (`https://github.com/<repository>/releases/…`), `null` otherwise; `notes`, the
+release's body as a multi-line text cut at 20,000 characters (`null` when empty); `published_at` only
+when it is an RFC 3339 time of at most 64 bytes, `null` otherwise.
 
 ### MCP requests
 

@@ -142,7 +142,7 @@
   /** The bug form's `platform` option for this computer (`.github/ISSUE_TEMPLATE/bug_report.yml`). */
   function formPlatform(): string | null {
     if (platform === 'macos') return appleSilicon ? 'macOS (Apple Silicon)' : null;
-    if (isWindows) return 'Other';
+    if (isWindows) return 'Windows';
     if (!isLinux || fromSources === null) return null;
     return fromSources ? 'Linux (built from source)' : 'Linux (Debian or Ubuntu, .deb package)';
   }
