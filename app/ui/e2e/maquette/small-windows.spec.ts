@@ -2,6 +2,7 @@
 // a material behind the page. On Windows and Linux there is none: what lies behind the window would be read
 // through the page.
 import { expect, test } from '@playwright/test';
+import { LONGEST, tellProblems } from './listening-problems';
 
 const WINDOWS = [
   { name: 'the quick panel', url: '/#/tray', shape: 'div.tray' },
@@ -59,6 +60,67 @@ test('the quick panel on a screen too low for it, while listening: what stops it
   await page.mouse.wheel(0, 60);
   await expect(page.locator('.now').getByText('Micro', { exact: true })).toBeInViewport(whole);
   await expect(stop).toBeInViewport(whole);
+});
+
+// What is wrong with the listening is told in the panel too (#1720): long as it can be, it neither takes the place of the
+// button that stops, nor goes out of the panel, on a low screen or on one of the usual height.
+for (const height of [274, 420, 540]) {
+  test(`the quick panel ${height} pixels high, with problems to tell: what stops is in sight, and both are read whole`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height });
+    await page.goto('/#/tray');
+    await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    const stop = page.getByRole('button', { name: 'Arrêter l’écoute' });
+    await expect(stop).toBeInViewport(whole);
+    await tellProblems(page);
+    const notice = page.locator('.now p.told');
+    const failure = page.locator('.now p.err');
+    await expect(failure).toBeVisible();
+    await expect(stop).toBeInViewport(whole);
+    for (const message of [notice, failure]) {
+      // Below the buttons, which stick to the bottom of a very low panel: the middle of the screen is clear of them.
+      await message.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await expect(message).toBeInViewport(whole);
+    }
+    // Neither wider than the panel nor scrolled sideways.
+    for (const part of ['div.tray', '.now', '.middle', '.now p.told', '.now p.err']) {
+      expect(await page.locator(part).evaluate((el) => el.scrollWidth - el.clientWidth), part).toBeLessThanOrEqual(0);
+    }
+    await expect(page.getByRole('button', { name: 'Ouvrir Khairan' })).toBeInViewport(whole);
+    await page.mouse.move(180, height / 2);
+    await page.mouse.wheel(0, 3000);
+    await expect(page.getByRole('listitem').last()).toBeInViewport(whole);
+  });
+}
+
+// The question being typed stays in sight when a message arrives; without the focus, nothing moves.
+for (const height of [274, 540]) {
+  test(`the quick panel ${height} pixels high: a message that arrives leaves the question being typed in sight`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height });
+    await page.goto('/#/tray');
+    await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    // The meeting is drawn: it pushes the field down.
+    await expect(page.getByRole('button', { name: 'Copier le message' })).toBeVisible();
+    const field = page.getByRole('textbox', { name: 'Demande rapide' });
+    await field.fill('Question en cours');
+    // On the very low screen, the focus alone leaves a few pixels of it under the edge.
+    await field.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+    await expect(field).toBeInViewport(whole);
+    await tellProblems(page, LONGEST.fr.both);
+    await expect(page.locator('.now p.err')).toBeVisible();
+    // Scrolled to the nearest pixel: a fraction of one may stay under the edge.
+    await expect(field).toBeInViewport({ ratio: 0.95 });
+    await expect(field).toBeFocused();
+  });
+}
+
+test('the quick panel: a message that arrives scrolls nothing while the question field has no focus', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 540 });
+  await page.goto('/#/tray');
+  await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  await tellProblems(page, LONGEST.fr.both);
+  await expect(page.locator('.now p.err')).toBeVisible();
+  expect(await page.locator('.middle').evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(page.getByRole('textbox', { name: 'Demande rapide' })).not.toBeFocused();
 });
 
 test('quick capture on a screen too low for it keeps its field and its button', async ({ page }) => {

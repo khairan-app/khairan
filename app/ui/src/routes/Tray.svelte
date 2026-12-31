@@ -14,6 +14,7 @@
   import Icon from '../lib/components/Icon.svelte';
   import Meter from '../lib/components/Meter.svelte';
   import LiveAnnouncer from '../lib/components/LiveAnnouncer.svelte';
+  import ListeningProblems from '../lib/components/ListeningProblems.svelte';
   import { t, tn } from '../lib/i18n.svelte';
   import { loadProjects, pickable, projects, suggestedProject } from '../lib/projects.svelte';
   import { copyConsent, dismissConsent, showConsentReminder } from '../lib/consentReminder.svelte';
@@ -23,6 +24,15 @@
   const active = $derived(isListening(s));
   const offer = $derived(callOffer(s, prefs.callApps));
   const themLabel = $derived(meetingCallChip(m?.call_app, prefs.callApps) ?? t('Visio'));
+  /** Something to tell about the listening of the meeting going on: the panel then needs more than its height. */
+  const troubled = $derived(!!m && s.state !== 'idle' && !!(s.capture_notice || s.last_error));
+  /** Changes when what is told does, and not with each sound level. */
+  const told = $derived(troubled ? `${s.capture_notice}\n${s.last_error}` : '');
+  // A message that arrives pushes the question field down: brought back if a question is being typed in it, never otherwise.
+  $effect(() => {
+    const field = document.activeElement;
+    if (told && field instanceof HTMLElement && field.matches('.tray [data-search]')) field.scrollIntoView({ block: 'nearest' });
+  });
 
   let recent = $state<Request[]>([]);
   /** Read out by screen readers when one of the latest requests is answered or fails (#289). */
@@ -148,7 +158,7 @@
   }
 </script>
 
-<div class="tray">
+<div class="tray" class:troubled>
   <LiveAnnouncer />
   <header class="th">
     <span class="tlogo"><Logo size={16} /></span>
@@ -209,8 +219,10 @@
               {t('Confidentielle')}
             </label>
           </div>
-          <p class="stophint tiny"><Icon name="info" size={12} />{stopHint()}</p>
         {/if}
+        <!-- What is wrong comes before how to stop: right under the buttons, which stay where they are. -->
+        <ListeningProblems />
+        {#if active}<p class="stophint tiny"><Icon name="info" size={12} />{stopHint()}</p>{/if}
       {:else}
         {#if offer}
           <div class="call-offer" role="status">
@@ -454,6 +466,24 @@
     .now, .ask, .recent { flex: none; }
     .recent { overflow-y: visible; }
   }
+  /* With something wrong to tell, long as it can be, the same goes at any height: nothing is pushed out of the panel. */
+  .troubled .middle { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
+  .troubled .now, .troubled .ask, .troubled .recent { flex: none; }
+  .troubled .recent { overflow-y: visible; }
+  /* A thin scrollbar, for a mouse without a wheel. Its room is there from the start and taken from the right margin:
+     the buttons keep their place as a message arrives. */
+  @media (min-height: 531px) {
+    .troubled .middle { overflow-y: scroll; }
+    .troubled .middle::-webkit-scrollbar { width: 10px; }
+    .troubled .middle::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-3) 30%, transparent); background-clip: padding-box; border: 3px solid transparent; border-radius: 10px; }
+    .troubled .now, .troubled .ask { margin-right: 0; }
+    .troubled .recent { padding-right: 0; }
+  }
+  /* A path in a system's error has no space to break at. */
+  .now :global(.told), .now :global(.err) { overflow-wrap: anywhere; line-height: 1.3; margin: -6px -8px 0; gap: 5px; }
+  .now :global(.told .icon), .now :global(.err .icon) { flex: none; }
+  /* Both at once: closer to each other, for the longest ones to fit. */
+  .now :global(.told + .err) { margin-top: -10px; }
   /* Lower still (the largest text, on a small screen): what starts the listening, pauses it and stops it stays in sight too. */
   @media (max-height: 360px) {
     .now { padding: 10px 12px; gap: 8px; }
