@@ -135,8 +135,9 @@ skipped. Only the binding id is logged and sent, never a key.
 Directory: `KHAIRAN_MODELS_DIR`, otherwise `$KHAIRAN_HOME/models`, otherwise `~/.local/share/Khairan/models`.
 `khairan-audio --prefetch-models` (run by `make install`) downloads everything (≈ 700 MB) from
 [`models-1`](https://github.com/khairan-app/khairan/releases/tag/models-1), a release of this
-repository that holds nothing else; otherwise each model is downloaded on first use. A download that receives
-nothing for 30 s fails (`model_missing`, retried at the next `start`); there is no limit on its total
+repository that holds nothing else; otherwise each model is downloaded on first use. A download that is
+cut, or receives nothing for 30 s, goes on from where it was; after 5 minutes without one more byte it
+fails (`model_missing`, retried from its beginning at the next `start`). There is no limit on its total
 duration. A `stop` during the first download of the transcription model does not wait for it: the
 utterances waiting for the model are dropped and the download goes on in the background. The core
 then asks for the text of the recording (`transcribe_file` with `live`), which waits for the model.

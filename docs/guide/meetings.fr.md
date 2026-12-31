@@ -42,12 +42,13 @@ seul document, avec la transcription dans un panneau latéral.
   de produits) corrige leur orthographe, et les sigles épelés sont écrits comme tels (« p d f » →
   « PDF », « plan b » → « plan B »).
 - **Première réunion** (sous Linux et Windows, après la version 2.1.1) : si le modèle de transcription
-  n'est pas encore sur l'ordinateur, il se télécharge dès que vous lancez l'écoute. Vous pouvez
-  arrêter avant qu'il soit là : la réunion est enregistrée depuis le début, et Khairan écrit alors son
-  texte à partir de l'enregistrement, puis le compte rendu demandé. La page de la réunion dit où il
-  en est et une notification vous prévient. Si vous quittez Khairan entre-temps, il s'y remet quand
-  vous le rouvrez. Si le modèle ne peut pas être téléchargé, la page dit pourquoi et Khairan réessaie
-  tout seul pendant une semaine, ou tout de suite avec « Réessayer maintenant ». L'enregistrement est
+  n'est pas encore sur l'ordinateur, il se télécharge dès que vous lancez l'écoute ; si la connexion
+  est coupée, le téléchargement reprend où il en était. Vous pouvez arrêter avant qu'il soit là : la
+  réunion est enregistrée depuis le début, et Khairan écrit alors son texte à partir de
+  l'enregistrement, puis le compte rendu demandé. La page de la réunion dit où il en est et une
+  notification vous prévient. Si vous quittez Khairan entre-temps, il s'y remet quand vous le
+  rouvrez. Si le modèle ne peut pas être téléchargé, la page dit pourquoi et Khairan réessaie tout
+  seul pendant une semaine, ou tout de suite avec « Réessayer maintenant ». L'enregistrement est
   gardé jusqu'à ce que son texte soit écrit ou la réunion supprimée.
 - **Île** (macOS) : pendant l'écoute, une petite île noire en haut au centre de l'écran, fondue dans
   l'encoche de la caméra (une pastille sous la barre de menus sur les écrans sans encoche), montre
