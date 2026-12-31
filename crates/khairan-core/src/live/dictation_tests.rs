@@ -403,6 +403,43 @@ async fn transcription_can_be_cancelled_and_times_out() {
     }
 }
 
+/// The first download of the live model takes longer than that on a slow connection: the dictation that waits for it, on its
+/// own or in a meeting whose start said so, is not given up meanwhile.
+#[tokio::test]
+async fn a_dictation_waits_for_the_model_as_long_as_its_download() {
+    let missing = || SidecarEvent::Error { code: "model_missing".into(), message: "Première utilisation".into(), recoverable: true };
+    for in_meeting in [false, true] {
+        let (core, mut session) = session_with_sidecar().await;
+        if in_meeting {
+            let m = live_meeting("reunion-premiere", Some("teams"), None, false);
+            core.db().insert_meeting(&m).unwrap();
+            session.meeting = Some(m);
+            session.on_event(missing()).await;
+        }
+        let id = session.start_dictation(None, false).unwrap().id.unwrap();
+        session.stop_dictation(false).unwrap();
+        if !in_meeting {
+            session.on_event(missing()).await;
+        }
+        let since = session.dictation.as_ref().and_then(|d| d.transcribing_since).unwrap();
+        session.check_dictation_cap(since + dictation::TRANSCRIBE_DEADLINE);
+        assert_eq!(core.dictation_state().state, "transcribing", "in a meeting: {in_meeting}");
+        session.on_event(SidecarEvent::DictationDone { id, text: "Relire le devis Hublot demain.".into() }).await;
+        assert_eq!(core.dictation_state().state, "done", "in a meeting: {in_meeting}");
+
+        // A sidecar that never answers does not hold the microphone for ever.
+        session.start_dictation(None, false).unwrap();
+        session.stop_dictation(false).unwrap();
+        session.on_event(missing()).await;
+        let since = session.dictation.as_ref().and_then(|d| d.transcribing_since).unwrap();
+        session.check_dictation_cap(since + dictation::DOWNLOAD_DEADLINE);
+        assert_eq!(core.dictation_state().state, "error", "in a meeting: {in_meeting}");
+        if let Some(sc) = session.sidecar.take() {
+            sc.shutdown().await;
+        }
+    }
+}
+
 /// Starting a meeting during a stand-alone dictation stops the dictation before the capture starts:
 /// the sidecar gets `dictate_stop` before `start`, so it never holds the microphone twice nor
 /// records the dictated words into the meeting, and the words still become a note of their own.

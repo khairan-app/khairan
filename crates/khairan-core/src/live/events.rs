@@ -181,6 +181,9 @@ impl Session {
                     // without its code until the first sentence (issue #327), or until the download fails.
                     // Without a meeting, a dictation waits for it: the notification is enough.
                     self.model_notice = (recoverable && self.meeting.is_some()).then(|| message.clone());
+                    if let Some(d) = self.dictation.as_mut() {
+                        d.waits_for_model = recoverable;
+                    }
                     self.show_notice();
                 }
                 if code == "model_missing" && recoverable {
