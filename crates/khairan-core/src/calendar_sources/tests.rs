@@ -87,7 +87,34 @@ async fn removing_and_deleting_everything_forget_the_address() {
     assert_eq!(std::fs::read_to_string(list_file()).unwrap(), format!("# mes agendas\n{own}\n"));
     core.add_calendar_source(ADDRESS).unwrap();
     core.delete_all_data().unwrap();
-    assert!(!list_file().exists());
+    assert_eq!(list_file().exists(), cfg!(target_os = "linux"));
+}
+
+/// "Delete everything" as each system does it, whichever runs the test.
+#[test]
+fn delete_everything_removes_the_calendars_of_settings_and_keeps_the_list_a_linux_user_wrote() {
+    crate::paths::ensure_dirs().unwrap();
+    let left = list_file().with_extension("txt.new");
+    for (os, kept) in [("linux", true), ("windows", false), ("macos", false)] {
+        for file in [list_file(), left.clone()] {
+            std::fs::write(file, format!("# mine\n{ADDRESS}\n")).unwrap();
+        }
+        erase(os).unwrap();
+        assert_eq!((list_file().exists(), left.exists()), (kept, false), "{os}");
+    }
+}
+
+#[test]
+fn a_write_that_fails_half_way_leaves_no_copy_of_the_addresses() {
+    crate::paths::ensure_dirs().unwrap();
+    std::fs::write(list_file(), "before\n").unwrap();
+    let new = list_file().with_extension("txt.new");
+    let failed = replace(&list_file(), &new, |new| {
+        std::fs::write(new, ADDRESS)?;
+        Err(std::io::ErrorKind::StorageFull.into())
+    });
+    assert!(failed.is_err() && !new.exists());
+    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), "before\n");
 }
 
 #[tokio::test]

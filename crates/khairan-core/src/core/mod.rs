@@ -899,8 +899,7 @@ impl Core {
         let suggestions = self.inner.db.delete_runtime(projects::DISMISSED_KEY);
         let files = erase_backups_and_logs();
         let voices = self.inner.erase_voices();
-        // Their private addresses are secrets of the user's.
-        let calendars = crate::calendar_sources::erase().context("impossible d'effacer la liste des calendriers");
+        let calendars = crate::calendar_sources::erase(std::env::consts::OS).context("impossible d'effacer la liste des calendriers");
         crate::calendar_sources::forget_events(&self.inner);
         let _ = crate::paths::ensure_dirs();
         // Deleted rows stay in the free pages of the database file until they are rewritten.

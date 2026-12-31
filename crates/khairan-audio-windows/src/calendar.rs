@@ -66,11 +66,13 @@ pub fn read(
     for (id, entry) in entries {
         let (text, state) = match entry {
             Ok(Entry::Address(_)) => {
-                let Fetched { text, failed, pending } = fetched.next().unwrap_or_default();
+                let Fetched { text, failed, unusable, pending } = fetched.next().unwrap_or_default();
                 let state = match &text {
                     // Being tried again: not yet a failure, whatever the last try said.
                     _ if failed && pending => "pending",
                     _ if failed => "unreachable",
+                    // It answers: too large, or not UTF-8.
+                    _ if unusable => "unreadable",
                     Some(t) if is_calendar(t) => "ok",
                     Some(_) => "unreadable",
                     None if pending => "pending",
@@ -143,16 +145,14 @@ mod live {
 
     static URLS: LazyLock<UrlCache> = LazyLock::new(|| UrlCache::apart(Box::new(fetch_through_system_proxy), Box::new(Instant::now)));
 
-    /// Whether the drive `root` (`C:\`) is a network one (a mapped letter).
+    /// Whether the drive `root` (`C:\`) is anything but one of this computer (a mapped letter, a kind Windows cannot tell).
     fn remote_drive(root: &str) -> bool {
         use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-        /// `DRIVE_REMOTE` of `winbase.h`.
-        const REMOTE: u32 = 4;
         let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
         #[expect(unsafe_code, reason = "GetDriveTypeW: the standard library has no call for it")]
         // SAFETY: `wide` ends with a zero and lives until the call returns, which only reads it.
         let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) };
-        kind == REMOTE
+        !calendar_list::local_drive_kind(kind)
     }
 
     /// The text of the file at `path` (whole), its links followed without leaving the computer.
@@ -219,6 +219,8 @@ pub(crate) use live::{Worker, list};
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
+
+    use khairan_audio_common::calendar::Fetch;
 
     use super::*;
 
@@ -300,10 +302,10 @@ mod tests {
         let held = std::sync::Mutex::new(held);
         let fetch = move |_: &str| {
             if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                return None;
+                return Fetch::Failed;
             }
             let _ = held.lock().unwrap().recv();
-            Some(ics("Équipe", "web"))
+            Fetch::Text(ics("Équipe", "web"))
         };
         let start = Instant::now();
         let later = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -317,6 +319,15 @@ mod tests {
         assert_eq!(state(Duration::from_millis(50)), "pending");
         release.send(()).unwrap();
         assert_eq!(state(WAIT), "ok");
+    }
+
+    #[test]
+    fn an_address_that_answers_with_what_cannot_be_read_is_unreadable_not_unreachable() {
+        let urls = UrlCache::apart(Box::new(|_: &str| Fetch::Unusable), Box::new(Instant::now));
+        let list = "https://calendar.example.org/huge.ics\n";
+        let (sources, statuses) = read(list, Path::new("C:\\Users\\camille"), &urls, WAIT, |_| Ok(None));
+        assert!(sources.is_empty());
+        assert_eq!(statuses[0].state, "unreadable");
     }
 
     #[test]
@@ -364,7 +375,7 @@ mod tests {
             if url.contains("slow") {
                 let _ = held.lock().unwrap().recv();
             }
-            Some(ics("Équipe", "web"))
+            Fetch::Text(ics("Équipe", "web"))
         };
         let urls = UrlCache::apart(Box::new(fetch), Box::new(Instant::now));
         let list = "https://slow.example.org/a.ics\nhttps://calendar.example.org/team.ics\n";

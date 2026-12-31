@@ -53,3 +53,16 @@ test('the other systems have no such setting', async ({ page }) => {
     await expect(page.locator('[data-setting="calendars"]')).toHaveCount(0);
   }
 });
+
+test('"Delete everything" says that the calendars go on Windows, and only there', async ({ page }) => {
+  for (const [platform, said] of [['windows', true], ['linux', false]] as const) {
+    await page.goto(`/?platform=${platform}#/settings?section=privacy`);
+    const row = page.locator('.danger-zone');
+    await expect(row).toContainText('réglages sont conservés');
+    expect(((await row.textContent()) ?? '').includes('calendriers')).toBe(said);
+    await row.getByRole('button', { name: 'Tout supprimer…' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('réglages sont conservés');
+    expect(((await dialog.textContent()) ?? '').includes('calendriers')).toBe(said);
+  }
+});

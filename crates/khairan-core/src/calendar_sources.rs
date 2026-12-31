@@ -5,7 +5,7 @@
 //! backup, export, synchronization, search, `khairan mcp` or agent request can hold it. Nothing here gives it back once saved:
 //! a calendar is named by an id, its computer's name and its own name, and no error repeats what was typed.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
@@ -60,12 +60,17 @@ fn write_list(text: &str) -> Result<()> {
     crate::paths::ensure_dirs()?;
     let dest = list_file();
     let new = dest.with_extension("txt.new");
-    crate::paths::write_private(&new, text.as_bytes())?;
-    if let Err(e) = crate::paths::rename(&new, &dest) {
-        let _ = std::fs::remove_file(&new);
-        return Err(e.into());
-    }
+    replace(&dest, &new, |new| crate::paths::write_private(new, text.as_bytes()))?;
     Ok(())
+}
+
+/// `dest` replaced by what `write` puts in `new`, which never stays behind: it holds addresses, even cut short.
+fn replace(dest: &Path, new: &Path, write: impl FnOnce(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
+    let done = write(new).and_then(|()| crate::paths::rename(new, dest));
+    if done.is_err() {
+        let _ = std::fs::remove_file(new);
+    }
+    done
 }
 
 /// The list without the secrets: what the interface may hold.
@@ -146,10 +151,12 @@ pub(crate) fn names_a_removed_calendar(said: &[CalendarSourceStatus]) -> bool {
     said.iter().any(|s| !held.contains(&s.id))
 }
 
-/// Forgets every calendar ("Delete everything").
-pub(crate) fn erase() -> std::io::Result<()> {
+/// Forgets every calendar ("Delete everything"), private addresses being secrets. On Linux (`os`, as `std::env::consts::OS`) the
+/// list stays: the user writes it by hand, and Settings does not show it. A copy left by an interrupted write goes everywhere.
+pub(crate) fn erase(os: &str) -> std::io::Result<()> {
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    for file in [list_file(), list_file().with_extension("txt.new")] {
+    let list = (os != "linux").then(list_file);
+    for file in list.into_iter().chain([list_file().with_extension("txt.new")]) {
         match std::fs::remove_file(file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             _ => {}

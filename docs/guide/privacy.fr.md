@@ -70,7 +70,8 @@
   envoie et demande est dans sa [politique de confidentialité](../privacy-policy.fr.md).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
   et connecteurs enregistrés, les voix mémorisées, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
-  texte supprimé n'y reste. Les réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
+  texte supprimé n'y reste. Sous Windows, les calendriers ajoutés sont effacés aussi,
+  adresses privées comprises ; sous Linux, votre `calendars.txt` reste. Les autres réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
   pas l'historique des autres CLI d'agent (périmètre exact dans [`SECURITY.md`](../../SECURITY.md)).
 - **Sauvegardes** (copies complètes de la base, droits 600) dans le dossier `backups/` à côté
   d'elle : une par jour d'utilisation, gardée 7 jours au plus (moins avec une rétention des

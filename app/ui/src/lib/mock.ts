@@ -5781,8 +5781,11 @@ export function createMockBackend(world?: MockWorld): Backend {
       transcriptTranslations.forget();
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       voices.forgetAll();
-      calendarSources = [];
-      calendarEntries.clear();
+      // As the core: on Linux the list is the user's own file, and stays.
+      if (!isLinux) {
+        calendarSources = [];
+        calendarEntries.clear();
+      }
       meetings = [];
       trashedMeetings = [];
       projects = [];

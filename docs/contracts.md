@@ -2613,7 +2613,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `wake_detect` | `text` | `WakeDetect` |
 | `wake_test_record` | `seconds?: number` (1–30, default 5) | `{ text: string }` |
 | `doctor` | — | `DoctorItem[]` |
-| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
+| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; `calendars.txt` deleted too, except on Linux ([§9](#calendars)); refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
 | `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `notes_saved` | — | `null` (app, main window: its answer to `steno://quitting`, once its open notes are saved; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/khairan.log) |
@@ -4307,7 +4307,7 @@ at 4,000 characters. Calendar requests are answered one at a time, in their orde
 `calendars.txt`, in the data folder, holds one entry per line; empty lines and lines that start with
 `#` are comments. On Windows and Linux the user may write it by hand, and `add_calendar_source` /
 `remove_calendar_source` write it (atomically, readable by the user only; "Delete everything"
-removes it). It is the only place where a private address is kept: not the database, so no export,
+removes it, except on Linux, where the user's own file stays). It is the only place where a private address is kept: not the database, so no export,
 backup, synchronization, search, `khairan mcp` answer or agent request holds it.
 
 What the core accepts, and the Windows sidecar checks again (`crates/khairan-protocol/src/calendar_list.rs`):

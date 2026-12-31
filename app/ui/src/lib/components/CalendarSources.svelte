@@ -12,7 +12,7 @@
   const STATES: Record<string, { label: string; badge: string; hint?: string }> = {
     ok: { label: tk('Lu'), badge: 'ok' },
     pending: { label: tk('Lecture en cours'), badge: 'warn' },
-    unreadable: { label: tk('Illisible'), badge: 'err', hint: tk('Ce n’est pas un calendrier au format .ics, ou le fichier n’est plus là.') },
+    unreadable: { label: tk('Illisible'), badge: 'err', hint: tk('Ce n’est pas un calendrier .ics lisible (64 Mo au plus), ou le fichier n’est plus là.') },
     unreachable: { label: tk('Injoignable'), badge: 'err', hint: tk('Khairan réessaiera. Sa dernière copie, s’il en a une, reste affichée.') },
     refused: { label: tk('Non accepté'), badge: 'err', hint: tk('Seuls un fichier de cet ordinateur et une adresse en https:// sont lus.') },
   };

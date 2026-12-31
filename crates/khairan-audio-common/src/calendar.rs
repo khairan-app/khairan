@@ -87,6 +87,8 @@ fn url_backoff(failures: u32) -> Duration {
 struct UrlEntry {
     /// Last copy fetched, even old.
     text: Option<String>,
+    /// The address answered last with something that cannot be read (too large, not UTF-8).
+    unusable: bool,
     /// When `text` was fetched.
     fetched_at: Option<Instant>,
     /// Failures in a row since the last success.
@@ -105,16 +107,23 @@ impl UrlEntry {
             && self.retry_at.is_none_or(|r| now >= r)
     }
 
-    fn finish(&mut self, text: Option<String>, now: Instant) {
+    fn finish(&mut self, answer: Fetch, now: Instant) {
         self.in_flight = false;
-        match text {
-            Some(t) => {
+        self.unusable = answer == Fetch::Unusable;
+        match answer {
+            Fetch::Text(t) => {
                 self.text = Some(t);
                 self.fetched_at = Some(now);
                 self.failures = 0;
                 self.retry_at = None;
             }
-            None => {
+            // It did answer: asked again as after a success, not as after a failure, which would download it again and again.
+            Fetch::Unusable => {
+                self.fetched_at = Some(now);
+                self.failures = 0;
+                self.retry_at = None;
+            }
+            Fetch::Failed => {
                 self.failures = self.failures.saturating_add(1);
                 self.retry_at = Some(now + url_backoff(self.failures));
             }
@@ -122,7 +131,39 @@ impl UrlEntry {
     }
 }
 
-pub type FetchFn = dyn Fn(&str) -> Option<String> + Send + Sync;
+/// What one fetch of an address came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    Text(String),
+    /// The address answered, but not with a text that is read: too large, or not UTF-8.
+    Unusable,
+    /// No answer, or a refusal.
+    Failed,
+}
+
+impl From<Option<String>> for Fetch {
+    fn from(text: Option<String>) -> Fetch {
+        text.map_or(Fetch::Failed, Fetch::Text)
+    }
+}
+
+impl Fetch {
+    /// What `reader`, the body of an answer, holds; a connection lost on the way is a failure like any other.
+    #[cfg(any(feature = "web", test))]
+    fn read(reader: impl Read, max: u64) -> Fetch {
+        match read_bounded_text(reader, max) {
+            Ok(text) => Fetch::Text(text),
+            Err(why) => {
+                warn_source("a .ics address of calendars.txt", why, max);
+                if why == "unreadable" { Fetch::Failed } else { Fetch::Unusable }
+            }
+        }
+    }
+}
+
+pub type FetchFn = dyn Fn(&str) -> Fetch + Send + Sync;
+/// A fetch that does not tell why it has no text: a failure, then.
+pub type TextFetchFn = dyn Fn(&str) -> Option<String> + Send + Sync;
 pub type ClockFn = dyn Fn() -> Instant + Send + Sync;
 
 struct UrlCacheInner {
@@ -139,7 +180,10 @@ impl UrlCacheInner {
         for url in urls {
             let text = (self.fetch)(&url);
             let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-            entries.entry(url).or_default().finish(text, (self.clock)());
+            // Gone when the address was taken out of the list meanwhile.
+            if let Some(entry) = entries.get_mut(&url) {
+                entry.finish(text, (self.clock)());
+            }
             self.changed.notify_all();
         }
     }
@@ -152,6 +196,8 @@ pub struct Fetched {
     pub text: Option<String>,
     /// The last fetch failed.
     pub failed: bool,
+    /// The address answered last with something that cannot be read.
+    pub unusable: bool,
     /// A fetch is under way.
     pub pending: bool,
 }
@@ -169,11 +215,12 @@ impl std::fmt::Debug for UrlCache {
 }
 
 impl UrlCache {
-    pub fn new(fetch: Box<FetchFn>, clock: Box<ClockFn>) -> UrlCache {
-        UrlCache::with(fetch, clock, false)
+    pub fn new(fetch: Box<TextFetchFn>, clock: Box<ClockFn>) -> UrlCache {
+        UrlCache::with(Box::new(move |url| fetch(url).into()), clock, false)
     }
 
     /// Each address is fetched apart, so that a slow one holds no other (at most one fetch of each, and the list is bounded).
+    /// An address that a later request no longer names is forgotten with its copy.
     pub fn apart(fetch: Box<FetchFn>, clock: Box<ClockFn>) -> UrlCache {
         UrlCache::with(fetch, clock, true)
     }
@@ -194,6 +241,9 @@ impl UrlCache {
         let inner = &self.0;
         let mut entries = inner.entries.lock().unwrap_or_else(|e| e.into_inner());
         let now = (inner.clock)();
+        if inner.apart {
+            entries.retain(|url, _| urls.contains(url));
+        }
         let mut due = vec![];
         for url in urls {
             let entry = entries.entry(url.clone()).or_default();
@@ -231,7 +281,7 @@ impl UrlCache {
             }
             entries = inner.changed.wait_timeout(entries, left).unwrap_or_else(|e| e.into_inner()).0;
         }
-        let found = |e: &UrlEntry| Fetched { text: e.text.clone(), failed: e.failures > 0, pending: e.in_flight };
+        let found = |e: &UrlEntry| Fetched { text: e.text.clone(), failed: e.failures > 0, unusable: e.unusable, pending: e.in_flight };
         urls.iter().map(|u| entries.get(u).map(found).unwrap_or_default()).collect()
     }
 }
@@ -239,19 +289,21 @@ impl UrlCache {
 /// One fetch of an address with `agent` (run in the background by [`UrlCache`]).
 #[cfg(feature = "web")]
 pub fn fetch_url(agent: &ureq::Agent, url: &str) -> Option<String> {
+    match fetch_answer(agent, url) {
+        Fetch::Text(text) => Some(text),
+        Fetch::Unusable | Fetch::Failed => None,
+    }
+}
+
+#[cfg(feature = "web")]
+fn fetch_answer(agent: &ureq::Agent, url: &str) -> Fetch {
     let response = agent.get(url).call().map_err(|e| {
         if e.kind() == ureq::ErrorKind::InsecureRequestHttpsOnly {
             crate::log::warn("calendar: a .ics address of calendars.txt redirects to http://, refused");
         }
     });
-    let body = response.ok().and_then(|r| match read_bounded_text(r.into_reader(), MAX_SOURCE_BYTES) {
-        Ok(text) => Some(text),
-        Err(why) => {
-            warn_source("a .ics address of calendars.txt", why, MAX_SOURCE_BYTES);
-            None
-        }
-    });
-    if body.is_none() {
+    let body = response.map_or(Fetch::Failed, |r| Fetch::read(r.into_reader(), MAX_SOURCE_BYTES));
+    if body == Fetch::Failed {
         crate::log::warn("calendrier : adresse .ics injoignable");
     }
     body
@@ -260,14 +312,14 @@ pub fn fetch_url(agent: &ureq::Agent, url: &str) -> Option<String> {
 /// The fetch of the sidecar on Windows: HTTPS only on every hop, through the proxy that Windows is set to use for that computer
 /// (asked with its name only, never the rest of the address), trusting a company's authority as the downloads do.
 #[cfg(feature = "web")]
-pub fn fetch_through_system_proxy(url: &str) -> Option<String> {
+pub fn fetch_through_system_proxy(url: &str) -> Fetch {
     let place = khairan_protocol::calendar_list::host(url).and_then(|host| khairan_protocol::proxy::for_url(&format!("https://{host}/")));
     let agent = crate::web::https_agent(place.and_then(|p| crate::web::proxy_at(&p)));
     match agent {
-        Ok(agent) => fetch_url(&agent.timeout(URL_TIMEOUT).build(), url),
+        Ok(agent) => fetch_answer(&agent.timeout(URL_TIMEOUT).build(), url),
         Err(e) => {
             crate::log::warn(&format!("calendar: no HTTPS client: {e}"));
-            None
+            Fetch::Failed
         }
     }
 }
@@ -371,6 +423,56 @@ mod tests {
         let clock = std::sync::Arc::clone(&now);
         let cache = UrlCache::new(Box::new(fetch), Box::new(move || *clock.lock().unwrap()));
         (cache, calls, now)
+    }
+
+    #[test]
+    fn an_answer_that_cannot_be_read_is_told_from_no_answer_and_is_not_downloaded_again_at_the_pace_of_failures() {
+        struct Cut;
+        impl Read for Cut {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::ConnectionReset.into())
+            }
+        }
+        assert_eq!(Fetch::read(&b"BEGIN:VCALENDAR"[..], 14), Fetch::Unusable);
+        assert_eq!(Fetch::read(&b"BEGIN:\xff"[..], 100), Fetch::Unusable);
+        assert_eq!(Fetch::read(Cut, 100), Fetch::Failed);
+
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&calls);
+        let now = std::sync::Arc::new(Mutex::new(Instant::now()));
+        let clock = std::sync::Arc::clone(&now);
+        let fetch = move |_: &str| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Fetch::Unusable
+        };
+        let cache = UrlCache::apart(Box::new(fetch), Box::new(move || *clock.lock().unwrap()));
+        let urls = vec!["https://calendar.example.org/huge.ics".to_string()];
+        let ask = || cache.snapshot(&urls, Duration::from_secs(5)).remove(0);
+        assert_eq!(ask(), Fetched { text: None, failed: false, unusable: true, pending: false });
+        *now.lock().unwrap() += Duration::from_secs(599);
+        ask();
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        *now.lock().unwrap() += Duration::from_secs(1);
+        ask();
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn an_address_taken_out_of_the_list_is_forgotten_with_its_copy() {
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&calls);
+        let fetch = move |_: &str| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Fetch::Text("v".into())
+        };
+        let cache = UrlCache::apart(Box::new(fetch), Box::new(Instant::now));
+        let urls = vec!["https://calendar.example.org/team.ics".to_string()];
+        let wait = Duration::from_secs(5);
+        cache.texts(&urls, wait);
+        cache.texts(&[], wait);
+        assert!(cache.0.entries.lock().unwrap().is_empty());
+        cache.texts(&urls, wait);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[test]

@@ -139,7 +139,8 @@ the system and the administrators.
   the pending jobs, the dismissed project suggestions, the automatic exports
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), the remembered voices (`voices/`), and
-  empties the log files (`logs/`). This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
+  empties the log files (`logs/`). On Windows it also deletes the calendars added in Settings (`calendars.txt`, with their
+  private addresses); on Linux that file, which you write by hand, is left as it is. This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
   write-ahead log emptied, so the deleted text is left neither in `khairan.db` nor in
   `khairan.db-wal`. It keeps the settings (including your profile, the consent message, the
   excluded titles and summary templates), the downloaded audio models, the files you exported
@@ -364,8 +365,9 @@ the system and the administrators.
   never in the database, so no export, backup, synchronization, phone, search, `khairan mcp` or
   agent request holds it; once saved, the app gives back the computer's name only, and neither the
   log nor an error repeats it. The file is not encrypted: a program running under your account
-  can read it, and so can a copy of the whole data folder. Calendars are added and removed from the
-  app on this computer only. On Windows a calendar file is opened only from a drive of this
+  can read it, and so can a copy of the whole data folder. Calendars are added and removed one by
+  one from the app on this computer only; `khairan serve` refuses both, but whoever holds its token
+  can still ask it to delete everything, the calendars included on Windows. On Windows a calendar file is opened only from a drive of this
   computer: opening a network path (`\\server\…`) would hand your Windows identity to that server.
   The links on the way are checked just before the file is opened, not by the opening itself: an
   account that can replace a folder or the file of that path (a shared folder), and may create
