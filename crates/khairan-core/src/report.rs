@@ -1,7 +1,7 @@
 //! Compte rendu de fin de réunion : génération et analyse de la sortie de l'agent (PLAN §7.1).
 
 use crate::core::{AgentCall, Inner, RunOrigin, SourcesChanged};
-use crate::db::{ContinuedAction, NewChapter, NewSuggestion, NewSummary};
+use crate::db::{About, ContinuedAction, NewChapter, NewSuggestion, NewSummary};
 use crate::events::CoreEvent;
 use crate::model::{ActionFilter, JobKind, Meeting, NewAction, ReplacedDecision, Tier};
 use anyhow::{Context, Result};
@@ -1427,10 +1427,10 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
     inner.db.set_ended_meeting_status(meeting_id, "done")?;
     inner.emit(CoreEvent::Report { meeting_id: meeting_id.into(), version });
     inner.emit(CoreEvent::MeetingsChanged);
-    inner.emit(CoreEvent::Notify {
+    inner.notify_about(About::Meeting(meeting_id), |confidential| CoreEvent::Notify {
         title: inner.tr("📝 Compte rendu prêt", "📝 Summary ready"),
         // A confidential meeting's title never shows in a notification.
-        body: if meeting.confidential {
+        body: if confidential {
             inner.tr("Réunion confidentielle (IA locale)", "Confidential meeting (local AI)")
         } else {
             meeting.title.clone().unwrap_or_else(|| inner.tr("Réunion", "Meeting"))

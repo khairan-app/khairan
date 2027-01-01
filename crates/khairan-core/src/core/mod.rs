@@ -113,7 +113,7 @@ pub(crate) use run_scope::{RunOrigin, RunScope, SourcesChanged};
 pub(crate) use share_selection::{checked_archive_meeting_ids, checked_archive_project_ids};
 
 use crate::agents::{self, AgentAdapter};
-use crate::db::{Db, Drainer};
+use crate::db::{About, Db, Drainer};
 use crate::events::{CoreEvent, LiveState};
 use crate::live::{LiveCmd, LiveHandle, SidecarSpec};
 use crate::model::*;
@@ -246,6 +246,19 @@ impl Inner {
             e => e,
         };
         let _ = self.events.send(e);
+    }
+
+    /// Tells the user what was done with `about`, unless it is gone by now (deleted, or in the trash). Read and sent while nobody
+    /// else writes: a deletion of everything comes before, and nothing is said, or after, and the app takes it back with the other
+    /// notifications ([`CoreEvent::DataDeleted`]). `say` is told whether `about` is confidential.
+    pub(crate) fn notify_about(&self, about: About<'_>, say: impl FnOnce(bool) -> CoreEvent) {
+        #[cfg(test)]
+        {
+            pause::reached("told");
+        }
+        if let Err(e) = self.db.while_there(about, |confidential| self.emit(say(confidential))) {
+            tracing::warn!("notification not sent: {e:#}");
+        }
     }
 
     /// After a write that made notes confidential, `flagged` (a meeting or a project created

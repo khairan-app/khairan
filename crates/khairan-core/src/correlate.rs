@@ -2,6 +2,7 @@
 
 use crate::agents::ToolAccess;
 use crate::core::{AgentCall, Inner, RunOrigin, SourcesChanged};
+use crate::db::About;
 use crate::events::CoreEvent;
 use crate::model::{CorrelationMode, JobKind, Meeting, Project, ReportRef, Tier};
 use crate::prompts::Sources;
@@ -143,9 +144,10 @@ pub(crate) async fn run(inner: &Inner, meeting_id: &str, limit: Option<&RunOrigi
     // Its decisions and actions as corrected by hand (#1290).
     let base_md = crate::report::remove_section(&inner.db.corrected_summary(meeting_id, report.markdown.clone())?, SECTION);
     let prompt = crate::prompts::correlate(&meeting, &base_md, &src) + crate::i18n::answer_language(inner.lang());
-    inner.emit(CoreEvent::Notify {
+    inner.notify_about(About::Meeting(meeting_id), |confidential| CoreEvent::Notify {
         title: inner.tr("🔗 Vérification du code en cours", "🔗 Code check in progress"),
-        body: meeting.title.clone().unwrap_or_default(),
+        // Made confidential meanwhile, it is not checked, and its title does not show.
+        body: meeting.title.clone().filter(|_| !confidential).unwrap_or_default(),
         route: None,
     });
     let tools = ToolAccess::ReadOnly { connectors };

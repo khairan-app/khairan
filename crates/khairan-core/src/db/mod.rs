@@ -78,7 +78,7 @@ pub(crate) use shares::{ImportedMeeting, ImportedProject, ProjectInto};
 
 use crate::core::DeviceKind;
 use anyhow::{Context, Result};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use rusqlite_migration::{M, Migrations};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -157,6 +157,14 @@ pub(crate) const MIGRATIONS: &[&str] = &[
 
 fn migrations() -> Migrations<'static> {
     Migrations::new(MIGRATIONS.iter().map(|sql| M::up(sql)).collect())
+}
+
+/// What a notification speaks of ([`Db::while_there`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum About<'a> {
+    Meeting(&'a str),
+    Project(i64),
+    Request(&'a str),
 }
 
 /// Connexion partagée. Les requêtes sont courtes : un verrou suffit.
@@ -392,6 +400,24 @@ impl Db {
     pub(crate) fn with<R>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Result<R> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         Ok(f(&conn)?)
+    }
+
+    /// Calls `f`, told whether `about` is confidential, unless it is gone (deleted, or in the trash). Nothing is written meanwhile:
+    /// `f` does not come back to the database.
+    pub(crate) fn while_there(&self, about: About<'_>, f: impl FnOnce(bool)) -> Result<()> {
+        self.with(|c| {
+            let confidential: Option<bool> = match about {
+                About::Meeting(id) => c.query_row("SELECT confidential FROM live_meetings WHERE id=?1", [id], |r| r.get(0)),
+                About::Project(id) => c.query_row("SELECT confidential FROM projects WHERE id=?1", [id], |r| r.get(0)),
+                // No question about what is confidential goes to an agent.
+                About::Request(id) => c.query_row("SELECT 0 FROM live_requests WHERE id=?1", [id], |r| r.get(0)),
+            }
+            .optional()?;
+            if let Some(confidential) = confidential {
+                f(confidential);
+            }
+            Ok(())
+        })
     }
 
     /// Exécute une fonction dans une transaction.

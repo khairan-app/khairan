@@ -2,6 +2,7 @@
 //! model was there. A first meeting is often stopped long before that model is downloaded.
 
 use super::*;
+use crate::db::About;
 use crate::local_summary::ListeningStarted;
 use crate::recording_import::{CANCEL_GRACE, Failure, TempDir, follow};
 use crate::time_limit::within;
@@ -191,9 +192,10 @@ pub(crate) async fn write_from_recording(inner: &Inner, meeting_id: &str, supers
         }
     }
     if !new.is_empty() {
-        inner.emit(CoreEvent::Notify {
+        inner.notify_about(About::Meeting(meeting_id), |confidential| CoreEvent::Notify {
             title: inner.tr("Transcription prête", "Transcript ready"),
-            body: m.title.unwrap_or_default(),
+            // A confidential meeting's title never shows in a notification.
+            body: if confidential { inner.tr("Réunion confidentielle", "Confidential meeting") } else { m.title.unwrap_or_default() },
             route: Some(format!("/meetings/{meeting_id}")),
         });
     }
