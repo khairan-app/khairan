@@ -386,6 +386,7 @@ const en: Record<string, string> = {
   'Sortie choisie débranchée : le signal est joué sur la sortie par défaut.': 'Chosen output disconnected: the sound plays on the default output.',
   'Aparté': 'Aside',
   'Coupez votre micro dans l’app de visio (Teams, Slack, Zoom…) et maintenez': 'Mute your microphone in the video call app (Teams, Slack, Zoom…) and hold',
+  'le bouton « Maintenir pour un aparté » de l’écran « En direct »': 'the “Hold for an aside” button of the “Live” screen',
   'en parlant : pas besoin de mot d’appel, et vos phrases restent privées. Raccourci modifiable dans « Audio & transcription ».': 'while speaking: no wake word needed, and what you say stays private. The shortcut can be changed in “Audio & transcription”.',
   '{n} syllabe': '{n} syllable',
   '{n} syllabes': '{n} syllables',

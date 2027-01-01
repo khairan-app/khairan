@@ -113,10 +113,11 @@ réunion, avec une priorité plus basse que la transcription.
 ## Questions
 
 - **Commandes vocales** : « *OK Khairan, cherche les erreurs Datadog sur ms-booking depuis hier* »,
-  reconnues même en pleine phrase, en français ou en anglais, ou en aparté (⌃⌥Espace maintenu ; sous
-  Linux, Ctrl+Alt+Espace en bascule). Réponse courte en notification, réponse complète et sourcée
-  dans l'app. Avec Claude Code, l'agent peut s'appuyer sur **vos skills** (Jira, Datadog, code…),
-  toujours en lecture seule.
+  reconnues même en pleine phrase, en français ou en anglais, ou en aparté (⌃⌥Espace maintenu,
+  Ctrl+Alt+Espace sous Windows ; sous Linux, Ctrl+Alt+Espace en bascule ; sans raccourci, le bouton
+  « Maintenir pour un aparté » de l'écran « En direct »). Réponse courte en notification, réponse
+  complète et sourcée dans l'app. Avec Claude Code, l'agent peut s'appuyer sur **vos skills** (Jira,
+  Datadog, code…), toujours en lecture seule.
 - **Historique** : recherche plein texte (titres des réunions compris), décisions et actions,
   questions en langage naturel, et serveur MCP `khairan mcp` (lecture seule) pour vos agents, qui
   expose aussi les projets (état, actions en attente avec leur vérification, décisions valables), vos
