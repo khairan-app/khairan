@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Windows, Settings: the calendar files and https addresses whose meetings Khairan lists. A private address is a secret: once
-  // saved, the core gives back its computer's name and an id, never the address, and the field is emptied.
+  // Windows and Linux, Settings: the calendar files and https addresses whose meetings Khairan lists. A private address is a
+  // secret: once saved, the core gives back its computer's name and an id, never the address, and the field is emptied. On Linux,
+  // what the user wrote by hand in `calendars.txt` is listed too, and is theirs alone to change.
   import { onMount, tick } from 'svelte';
   import { api } from '../api';
+  import { isLinux } from '../platform';
   import { apiError } from '../errors';
   import { t, tk } from '../i18n.svelte';
   import type { CalendarSource } from '../types';
@@ -37,15 +39,17 @@
   /** Only the last answer is shown: an older one may name a calendar that was removed since. */
   let asked = 0;
 
-  const nameOf = (s: CalendarSource) => s.name ?? s.label ?? t('Entrée refusée');
+  const nameOf = (s: CalendarSource) => s.name ?? s.label ?? (s.kind === 'refused' ? t('Entrée refusée') : t('Calendrier sans nom'));
   const kindOf = (s: CalendarSource) =>
-    s.kind === 'address'
-      ? t('Adresse sur {host}', { host: s.label ?? '' })
-      : s.kind === 'file'
-        ? t('Fichier {name}', { name: s.label ?? '' })
-        : s.label
-          ? t('Adresse sur {host}', { host: s.label })
-          : t('Ligne écrite à la main dans calendars.txt');
+    s.kind === 'address' && s.label
+      ? t('Adresse sur {host}', { host: s.label })
+      : s.kind === 'list'
+        ? t('Votre liste écrite à la main')
+        : s.kind === 'file' && s.label
+          ? t('Fichier {name}', { name: s.label })
+          : s.label
+            ? t('Adresse sur {host}', { host: s.label })
+            : t('Ligne écrite à la main dans calendars.txt');
 
   async function read() {
     clearTimeout(timer);
@@ -136,7 +140,7 @@
 
 <section class="cals" data-setting="calendars" aria-labelledby="calendars-title">
   <h2 class="group-title" id="calendars-title">{t('Calendriers')}</h2>
-  <p class="muted">{t('Vos réunions à venir paraissent dans « Aujourd’hui » et « Réunions », avec les invités. Khairan lit ces calendriers et n’y écrit rien.')}</p>
+  <p class="muted">{t('Vos réunions à venir paraissent dans « Aujourd’hui » et « Réunions », avec les invités. Khairan lit ces calendriers et n’y écrit rien.')}{#if isLinux}{' '}{t('Ceux de GNOME (Agenda, Evolution, comptes en ligne) sont lus d’eux-mêmes : ajoutez ici les autres.')}{/if}</p>
 
   {#if sources === null}
     <p class="small muted">{failed ? t('La liste des calendriers n’a pas pu être lue.') : t('Lecture des calendriers…')}</p>
@@ -152,14 +156,22 @@
             <p class="head">
               <strong>{nameOf(s)}</strong>
               {#if state}<span class="badge {state.badge}">{t(state.label)}</span>{/if}
+              {#if s.by_hand && s.kind !== 'list'}<span class="badge">{t('Écrit à la main')}</span>{/if}
             </p>
             <p class="small muted">{kindOf(s)}</p>
-            {#if state?.hint}<p class="small hint">{t(state.hint)}</p>{/if}
+            {#if s.kind === 'list'}
+              <p class="small hint">{t('Ce fichier doit être un texte en UTF-8 de 64 Ko au plus. Les calendriers ajoutés ici sont lus quand même.')}</p>
+            {:else if state?.hint}<p class="small hint">{t(state.hint)}</p>{/if}
           </div>
-          <button class="btn ghost sm" onclick={() => remove(s)} aria-label={t('Retirer « {name} »', { name: nameOf(s) })}>{t('Retirer')}</button>
+          {#if !s.by_hand}
+            <button class="btn ghost sm" onclick={() => remove(s)} aria-label={t('Retirer « {name} »', { name: nameOf(s) })}>{t('Retirer')}</button>
+          {/if}
         </li>
       {/each}
     </ul>
+    {#if sources.some((s) => s.by_hand)}
+      <p class="small muted">{t('Ce qui est écrit à la main se change dans votre fichier calendars.txt, dans le dossier de données de Khairan, qui n’y touche jamais.')}</p>
+    {/if}
   {/if}
 
   {#if stale || failed}

@@ -1,6 +1,6 @@
 //! The calendar files and addresses of this computer (Settings on Windows and Linux), which the core writes in the data folder and
 //! the Windows and Linux sidecars read (docs/contracts.md §2 and §9): in `calendars.txt`, and on Linux in `calendars-added.txt`,
-//! since `calendars.txt` is there the user's own file, shown in Settings and never written ([`Lists`]).
+//! since `calendars.txt` is there the user's own file, shown in Settings and never written (`Lists`).
 //!
 //! A private calendar address is a secret. It is kept in that file only, readable by the user alone: not in the database, so no
 //! backup, export, synchronization, search, `khairan mcp` or agent request can hold it. Nothing here gives it back once saved:

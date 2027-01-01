@@ -242,13 +242,17 @@ Linux specifics:
 - **Call title**: read from X11 windows (Electron apps often go through XWayland); otherwise
   the meeting takes the calendar title or a dated title.
 - **Calendar**: GNOME Calendar / Evolution (online accounts included) is read automatically.
-  Other calendars: one `.ics` URL or file per line in `~/.local/share/Khairan/calendars.txt`
-  (for example a Google calendar's "secret address in iCal format", or a published Outlook
-  calendar). Addresses must start with `https://` (or `webcal://`): a plain `http://` address
-  would send the secret link unencrypted, so it is ignored, with a warning in the log; an
+  Other calendars, after version 2.1.1: in Settings → Sound and shortcuts → Calendars, add a `.ics` file or the
+  `https://` address of a calendar (for example a Google calendar's "secret address in iCal format", or a published
+  Outlook calendar). Its meetings to come then show in Today and Meetings. The same place says whether each calendar is
+  read, unreadable or unreachable, and removes it. Khairan only reads: nothing is written to a calendar. A secret address
+  is kept on this computer only, in a file that you alone can read, and is never shown again. Addresses must start with
+  `https://` (or `webcal://`): a plain `http://` address would send the secret link unencrypted, so it is refused; an
   `https://` address that redirects to `http://` is refused the same way. Khairan
   reads the first 100 entries, and leaves out a calendar over 64 MB. Addresses are fetched
   in the background: one that does not answer keeps its last copy and never delays the others.
+  You can also write them by hand, one `.ics` URL or file per line, in `~/.local/share/Khairan/calendars.txt`: Settings
+  lists them as written by hand, and Khairan never changes that file. If it holds a secret address, `chmod 600` keeps it to you.
 - **Languages**: the end-of-meeting re-transcription (Canary 180M Flash on Linux) works in
   French, English, Spanish and German. In another language, chosen in Settings or by a project,
   the meeting keeps its live transcript; the summary still follows the project's language.

@@ -389,12 +389,21 @@ export function createMockBackend(world?: MockWorld): Backend {
   const unplugged = new Set<string>();
   let reqSeq = 100;
   let wakeTestCount = 0;
-  let calendarSources: CalendarSource[] = [];
+  // `?calendars=by-hand`: what a user of Linux wrote in `calendars.txt` before Settings had calendars.
+  const byHand = typeof location !== 'undefined' && new URLSearchParams(location.search).get('calendars') === 'by-hand';
+  let calendarSources: CalendarSource[] = isLinux && byHand
+    ? [
+        { id: 'cal-hand-1', kind: 'address', label: 'calendar.example.org', name: 'Chorale', state: 'ok', by_hand: true },
+        { id: 'cal-hand-2', kind: 'refused', label: 'agenda.example.org', name: null, state: 'refused', by_hand: true },
+      ]
+    : [];
   /** By id, what makes two entries one calendar, as the core: `webcal://` is `https://`. */
   const calendarEntries = new Map<string, string>();
   let lastCalendar = 0;
-  // Windows has no calendar permission: it is there once a file or an address was added. A given world brings its own events.
-  const calendarPermission = () => (isWindows && !world ? (calendarSources.length ? 'granted' : 'unknown') : permissions.calendar);
+  // Windows has no calendar permission: it is there once a file or an address was added. On Linux, GNOME's own calendars count
+  // too (`permissions.calendar`). A given world brings its own events.
+  const calendarPermission = () =>
+    (isWindows || isLinux) && !world ? (calendarSources.length || (isLinux && permissions.calendar === 'granted') ? 'granted' : 'unknown') : permissions.calendar;
   const permissions: Record<PermissionKind, PermissionValue> = { microphone: 'granted', system_audio: 'unknown', accessibility: 'denied', calendar: 'granted' };
 
   const liveStore = () => meetings.find((m) => m.meeting.status === 'live');
@@ -4948,15 +4957,16 @@ export function createMockBackend(world?: MockWorld): Backend {
         label: address ? host : source.split(/[\\/]/).pop()!,
         name: down ? null : address ? 'Équipe CYGNE' : 'Travail',
         state: down ? 'unreachable' : 'ok',
+        by_hand: false,
       });
       return clone(calendarSources);
     },
     remove_calendar_source: (a) => {
-      calendarSources = calendarSources.filter((s) => s.id !== a.id);
+      calendarSources = calendarSources.filter((s) => s.id !== a.id || s.by_hand);
       calendarEntries.delete(String(a.id));
       return clone(calendarSources);
     },
-    pick_calendar_file: () => 'C:\\Users\\camille\\Documents\\travail.ics',
+    pick_calendar_file: () => (isLinux ? '/home/camille/Documents/travail.ics' : 'C:\\Users\\camille\\Documents\\travail.ics'),
     link_calendar_series: (a) => {
       const id = String(a.meetingId);
       const s = meetingSeries.get(id);
@@ -5531,6 +5541,7 @@ export function createMockBackend(world?: MockWorld): Backend {
         ...permissions,
         microphone: 'granted',
         system_audio: 'granted',
+        calendar: calendarPermission(),
         available: true,
         platform: 'linux',
         sound_server: 'PulseAudio (on PipeWire 1.0.5)',
@@ -5594,7 +5605,7 @@ export function createMockBackend(world?: MockWorld): Backend {
       with_notes: meetings.filter((x) => x.meeting.status === 'planned' && x.notes.some((n) => n.text.trim())).map((x) => x.meeting.id),
       // Like the core (`planning.rs`): the events that overlap the coming hours, under way included.
       events: calendarPermission() === 'granted' ? calendarEvents().filter((e) => Date.parse(e.end) >= Date.now()).map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
-      calendar: calendarPermission(),
+      calendar: isLinux && !world && calendarPermission() !== 'granted' ? 'none' : calendarPermission(),
     }),
     plan_meeting: (a) => planMeeting(String(a.title ?? ''), String(a.scheduledAt), (a.eventId as string) || undefined),
     start_planned: (a) => {
@@ -5798,11 +5809,9 @@ export function createMockBackend(world?: MockWorld): Backend {
       transcriptTranslations.forget();
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       voices.forgetAll();
-      // As the core: on Linux the list is the user's own file, and stays.
-      if (!isLinux) {
-        calendarSources = [];
-        calendarEntries.clear();
-      }
+      // As the core: what a user of Linux wrote by hand stays.
+      calendarSources = calendarSources.filter((c) => c.by_hand);
+      calendarEntries.clear();
       meetings = [];
       trashedMeetings = [];
       projects = [];

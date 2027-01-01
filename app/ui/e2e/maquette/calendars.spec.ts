@@ -1,4 +1,4 @@
-// Settings on Windows: calendar files and https addresses (#1724), on the fake backend.
+// Settings on Windows and Linux: calendar files and https addresses (#1724), on the fake backend.
 import { expect, test } from '@playwright/test';
 
 const ADDRESS = 'https://calendar.example.org/private-7f3a9c1e5b/basic.ics';
@@ -46,16 +46,54 @@ test('a refused address is explained without being repeated', async ({ page }) =
   await expect(calendars.getByText('Aucun calendrier ajouté.')).toBeVisible();
 });
 
-test('the other systems have no such setting', async ({ page }) => {
-  for (const platform of ['macos', 'linux']) {
-    await page.goto(`/?platform=${platform}#/settings?section=permissions`);
-    await expect(page.locator('.perms')).toBeVisible();
-    await expect(page.locator('[data-setting="calendars"]')).toHaveCount(0);
-  }
+test('macOS has no such setting', async ({ page }) => {
+  await page.goto('/?platform=macos#/settings?section=permissions');
+  await expect(page.locator('.perms')).toBeVisible();
+  await expect(page.locator('[data-setting="calendars"]')).toHaveCount(0);
 });
 
-test('"Delete everything" says that the calendars go on Windows, and only there', async ({ page }) => {
-  for (const [platform, said] of [['windows', true], ['linux', false]] as const) {
+test('without the calendars of GNOME, Linux leads from « Réunions » to the setting, and an added calendar shows its meetings', async ({ page }) => {
+  await page.goto('/?platform=linux#/today');
+  await page.evaluate(() => (window as unknown as { __stenoMock: { permission: (kind: string, value: string) => void } }).__stenoMock.permission('calendar', 'unknown'));
+  await page.goto('/?platform=linux#/meetings');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('button', { name: 'Préparer' })).toHaveCount(0);
+  await main.getByRole('button', { name: 'Afficher les réunions de mon calendrier' }).click();
+
+  const calendars = page.getByRole('region', { name: 'Calendriers' });
+  await expect(calendars).toBeInViewport();
+  await expect(calendars).toContainText('GNOME');
+  await calendars.getByRole('button', { name: 'Choisir un fichier…' }).click();
+  await expect(calendars.getByText('Fichier travail.ics', { exact: true })).toBeVisible();
+  const field = calendars.getByLabel('Adresse https:// ou chemin d’un fichier .ics');
+  await field.fill(ADDRESS);
+  await field.press('Enter');
+  await expect(calendars.getByText('Adresse sur calendar.example.org', { exact: true })).toBeVisible();
+  expect(await page.content()).not.toContain('private-7f3a9c1e5b');
+
+  await page.goto('/?platform=linux#/meetings');
+  await expect(main.getByRole('button', { name: 'Préparer' }).first()).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Afficher les réunions de mon calendrier' })).toHaveCount(0);
+});
+
+test('with the calendars of GNOME, nothing is asked in « Réunions » on Linux', async ({ page }) => {
+  await page.goto('/?platform=linux#/meetings');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('button', { name: 'Préparer' }).first()).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Afficher les réunions de mon calendrier' })).toHaveCount(0);
+});
+
+test('what was written by hand on Linux is shown as such and cannot be removed', async ({ page }) => {
+  await page.goto('/?platform=linux&calendars=by-hand#/settings?section=permissions');
+  const calendars = page.getByRole('region', { name: 'Calendriers' });
+  await expect(calendars.getByText('Écrit à la main', { exact: true })).toHaveCount(2);
+  await expect(calendars.getByRole('button', { name: /^Retirer/ })).toHaveCount(0);
+  await calendars.getByRole('button', { name: 'Choisir un fichier…' }).click();
+  await expect(calendars.getByRole('button', { name: /^Retirer/ })).toHaveCount(1);
+});
+
+test('"Delete everything" says that the calendars go on Windows and Linux, and what stays on Linux', async ({ page }) => {
+  for (const [platform, said] of [['windows', true], ['linux', true], ['macos', false]] as const) {
     await page.goto(`/?platform=${platform}#/settings?section=privacy`);
     const row = page.locator('.danger-zone');
     await expect(row).toContainText('réglages sont conservés');
@@ -63,6 +101,8 @@ test('"Delete everything" says that the calendars go on Windows, and only there'
     await row.getByRole('button', { name: 'Tout supprimer…' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('réglages sont conservés');
-    expect(((await dialog.textContent()) ?? '').includes('calendriers')).toBe(said);
+    const text = (await dialog.textContent()) ?? '';
+    expect(text.includes('calendriers ajoutés et leurs adresses privées')).toBe(said);
+    expect(text.includes('calendars.txt')).toBe(platform === 'linux');
   }
 });

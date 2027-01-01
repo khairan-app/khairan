@@ -253,14 +253,20 @@ Particularités de Linux :
 - **Titre de l'appel** : lu sur les fenêtres X11 (les apps Electron passent souvent par
   XWayland) ; sinon la réunion prend le titre du calendrier ou un titre daté.
 - **Calendrier** : celui de GNOME Agenda / Evolution (comptes en ligne compris) est lu
-  automatiquement. Autres calendriers : une adresse ou un fichier `.ics` par ligne dans
-  `~/.local/share/Khairan/calendars.txt` (par exemple l'« adresse secrète au format iCal » d'un
-  agenda Google, ou un calendrier Outlook publié). Les adresses doivent commencer par
+  automatiquement. Autres calendriers, après la version 2.1.1 : dans Réglages → Son et raccourcis → Calendriers,
+  ajoutez un fichier `.ics` ou l'adresse `https://` d'un agenda (par exemple l'« adresse secrète au format iCal » d'un
+  agenda Google, ou un calendrier Outlook publié). Ses réunions à venir paraissent alors dans « Aujourd'hui » et
+  « Réunions ». Au même endroit, chaque agenda est dit lu, illisible ou injoignable, et se retire. Khairan ne fait que
+  lire : rien n'est écrit dans un agenda. Une adresse secrète reste sur cet ordinateur, dans un fichier que vous seul
+  pouvez lire, et n'est plus jamais affichée. Les adresses doivent commencer par
   `https://` (ou `webcal://`) : une adresse en `http://` enverrait le lien secret en clair,
-  elle est donc ignorée, avec un avertissement dans le journal ; une adresse `https://` qui
+  elle est donc refusée ; une adresse `https://` qui
   redirige vers `http://` est refusée de la même façon. Khairan lit les 100 premières
   entrées et laisse de côté un calendrier de plus de 64 Mo. Les adresses sont relues en
   arrière-plan : une adresse qui ne répond pas garde sa dernière copie et ne retarde pas les autres.
+  Vous pouvez aussi les écrire à la main, une adresse ou un fichier `.ics` par ligne, dans
+  `~/.local/share/Khairan/calendars.txt` : les réglages les montrent comme écrits à la main, et Khairan ne change jamais
+  ce fichier. S'il contient une adresse secrète, `chmod 600` vous en réserve la lecture.
 - **Langues** : la retranscription de fin de réunion (Canary 180M Flash sous Linux) se fait en
   français, anglais, espagnol et allemand. Dans une autre langue, choisie dans les réglages ou par
   un projet, la réunion garde la transcription du direct ; le compte rendu suit toujours la langue

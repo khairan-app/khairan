@@ -75,8 +75,8 @@ the transcript in a side panel.
 ## Before and during a meeting
 
 - **Meeting preparation**: upcoming meetings (planned in Khairan or read from the calendar: macOS
-  Calendar; on Linux, GNOME Calendar / Evolution, Google or Microsoft 365 online accounts, or `.ics`
-  files and URLs; on Windows, the `.ics` files and URLs you add in Settings), invited participants to name the speakers, and AI-guided preparation (a few
+  Calendar; on Linux, GNOME Calendar / Evolution, Google or Microsoft 365 online accounts, and the `.ics`
+  files and URLs you add in Settings; on Windows, those `.ics` files and URLs), invited participants to name the speakers, and AI-guided preparation (a few
   questions, then a written context). Starting to listen at the planned time picks up the prepared
   meeting.
 - **Reaching the recording without looking for the phone app** (in development). On an iPhone, say "Record

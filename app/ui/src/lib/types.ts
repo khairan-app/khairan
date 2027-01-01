@@ -1148,15 +1148,18 @@ export type WakeText = { text: string };
 
 /** Droits demandés par Khairan (macOS ; sous Linux, seul l'état de la capture micro / audio des apps compte). */
 /**
- * A calendar file or address of this computer (`list_calendar_sources`, Settings on Windows). A private address is a secret:
+ * A calendar file or address of this computer (`list_calendar_sources`, Settings on Windows and Linux). A private address is a secret:
  * only its computer's name comes back, never the address nor the file's path.
  */
 export type CalendarSource = {
   id: string;
-  kind: 'address' | 'file' | 'refused' | string;
+  /** `list`: the list that a user of Linux writes by hand, when it cannot be read. */
+  kind: 'address' | 'file' | 'refused' | 'list' | string;
   label: string | null;
   name: string | null;
   state: 'ok' | 'unreadable' | 'unreachable' | 'pending' | 'refused' | string | null;
+  /** Linux: a line of the user's own `calendars.txt`, which Khairan shows and never changes. */
+  by_hand: boolean;
 };
 
 export type PermissionKind = 'microphone' | 'system_audio' | 'accessibility' | 'calendar';
@@ -1451,7 +1454,8 @@ export type Upcoming = {
   /** Ids of the planned meetings that have notes (#1173). */
   with_notes: string[];
   events: UpcomingEvent[];
-  calendar: 'granted' | 'denied' | 'unknown' | 'unavailable' | string;
+  /** `none`: a Linux computer with no calendar to read; one is added in Settings. */
+  calendar: 'granted' | 'denied' | 'unknown' | 'unavailable' | 'none' | string;
 };
 
 export type PrepAnswer = { question: string; answer: string };

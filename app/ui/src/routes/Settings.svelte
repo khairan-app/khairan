@@ -221,6 +221,7 @@
               <p class="muted">{t('Serveur son et capture audio. Sous Linux, aucune autorisation n’est à accorder.')}</p>
               <Permissions />
               <DesktopShortcuts shortcuts={autosave.draft.audio.shortcuts} always />
+              <CalendarSources />
             {:else if isWindows}
               <p class="muted">{t('Accès au micro et capture du son des apps. Sous Windows, seul le micro demande une autorisation, dans les Paramètres Windows.')}</p>
               <Permissions />
