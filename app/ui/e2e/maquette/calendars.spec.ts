@@ -76,6 +76,16 @@ test('without the calendars of GNOME, Linux leads from « Réunions » to the se
   await expect(main.getByRole('button', { name: 'Afficher les réunions de mon calendrier' })).toHaveCount(0);
 });
 
+test('led to the setting in a small window, the page keeps its header in full', async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 560 });
+  for (const platform of ['linux', 'windows']) {
+    await page.goto(`/?platform=${platform}#/settings?section=permissions&setting=calendars`);
+    await expect(page.getByRole('region', { name: 'Calendriers' })).toBeInViewport();
+    await expect(page.getByRole('combobox', { name: 'Chercher un réglage' })).toBeInViewport({ ratio: 1 });
+    expect(await page.locator('main.content').evaluate((main) => main.scrollTop)).toBe(0);
+  }
+});
+
 test('with the calendars of GNOME, nothing is asked in « Réunions » on Linux', async ({ page }) => {
   await page.goto('/?platform=linux#/meetings');
   const main = page.getByRole('main');

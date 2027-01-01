@@ -210,7 +210,8 @@
 </section>
 
 <style>
-  .cals { margin-top: 24px; }
+  /* Positioned, so that the hidden status line stays in the section: out of it, it made the whole page scroll. */
+  .cals { position: relative; margin-top: 24px; }
   .list { list-style: none; margin: 10px 0; padding: 4px 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
   .list li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
   .list li:first-child { border-top: 0; }
