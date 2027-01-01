@@ -66,6 +66,19 @@ pub fn list_entries(text: &str) -> Vec<String> {
     entries.into_iter().take(MAX_LIST_ENTRIES).collect()
 }
 
+/// The user's own addresses, to tell them from the people they meet: those of the accounts of the computer (`known`) and those
+/// `given` (`KHAIRAN_EMAIL`, separated by commas), else that of the Google calendar whose secret address is one of `entries`.
+/// With those of two people, nothing says which is the user: somebody may have given them the address of their own calendar.
+pub fn own_addresses(mut known: Vec<String>, given: Option<&str>, entries: &[String]) -> Vec<String> {
+    known.extend(given.unwrap_or_default().split(',').map(|a| a.trim().to_lowercase()).filter(|a| a.contains('@')));
+    if !known.is_empty() {
+        return known;
+    }
+    let mut owners: Vec<String> = entries.iter().filter_map(|e| khairan_protocol::calendar_list::owner(e)).collect();
+    owners.dedup();
+    if owners.len() > 1 { vec![] } else { owners }
+}
+
 /// A fetched address is fetched again once this old.
 const URL_FRESH_FOR: Duration = Duration::from_secs(600);
 /// Longest wait for addresses being fetched while answering `calendar_events` (the core gives the
@@ -392,6 +405,24 @@ mod tests {
     #[test]
     fn a_calendar_is_named_as_it_names_itself() {
         assert_eq!(calname("BEGIN:VCALENDAR\r\nX-WR-CALNAME:Équipe\r\n"), Some("Équipe".into()));
+    }
+
+    #[test]
+    fn the_user_has_the_addresses_known_and_given_else_that_of_the_only_google_calendar() {
+        let google = |name: &str| format!("https://calendar.google.com/calendar/ical/{name}%40example.org/private-1a2b/basic.ics");
+        let (team, camille, andrea) = ("/agendas/team.ics".to_string(), google("camille"), google("andrea"));
+        for given in [None, Some(" , other")] {
+            assert_eq!(own_addresses(vec![], given, &[team.clone(), camille.clone(), camille.clone()]), ["camille@example.org"]);
+            assert!(own_addresses(vec![], given, std::slice::from_ref(&team)).is_empty());
+            // Somebody may have given the user the secret address of their own calendar: nothing says whose is whose.
+            assert!(own_addresses(vec![], given, &[camille.clone(), andrea.clone()]).is_empty());
+        }
+        // The accounts of the computer and the user have the last word.
+        let camille = std::slice::from_ref(&camille);
+        let known = || vec!["work@example.org".to_string()];
+        assert_eq!(own_addresses(vec![], Some(" Me@example.org,, other"), camille), ["me@example.org"]);
+        assert_eq!(own_addresses(known(), None, camille), ["work@example.org"]);
+        assert_eq!(own_addresses(known(), Some("me@example.org"), camille), ["work@example.org", "me@example.org"]);
     }
 
     #[test]

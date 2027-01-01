@@ -380,9 +380,11 @@ ordinateur et n'est plus jamais affichée. Une adresse est relue quand les
 agendas sont de nouveau demandés, au plus tôt 10 minutes après sa dernière lecture ; une adresse en échec, au
 plus tôt 1, 5, puis 15 minutes après son dernier essai. Les 100 premières entrées sont lues, jusqu'à 64 Mo
 par agenda ; un fichier doit être sur un disque de cet ordinateur, pas sur
-le réseau. Les comptes de Windows ne sont pas lus : pour être reconnu comme « moi » parmi les invités,
-définissez la [variable d'environnement](../environment-variables.md) `KHAIRAN_EMAIL` avec votre adresse
-(plusieurs : séparées par des virgules) et rouvrez Khairan.
+le réseau. Les comptes de Windows ne sont pas lus : Khairan vous reconnaît parmi les invités à votre nom, donné
+dans Réglages → Profil, ou à l'adresse secrète de votre agenda Google si la liste n'a pas aussi celle d'une
+autre personne. Si vous comptez encore parmi vos invités, définissez la
+[variable d'environnement](../environment-variables.md) `KHAIRAN_EMAIL` avec toutes vos adresses (séparées par
+des virgules) et rouvrez Khairan.
 
 **Où sont les choses.** L'app et sa ligne de commande sont dans `%LOCALAPPDATA%\Programs\Khairan` ;
 vos notes, vos réunions, vos réglages et les modèles de transcription dans `%LOCALAPPDATA%\Khairan`.

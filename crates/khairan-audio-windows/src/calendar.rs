@@ -14,7 +14,7 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use khairan_audio_common::calendar::{Fetched, Source, UrlCache, calname, list_entries, to_events, warn_source};
 #[cfg(any(windows, test))]
-use khairan_audio_common::calendar::{MAX_LIST_BYTES, read_bounded_text};
+use khairan_audio_common::calendar::{MAX_LIST_BYTES, own_addresses, read_bounded_text};
 use khairan_audio_common::ical;
 use khairan_protocol::calendar_list::{self, Entry, PathStyle, Refusal, entry_id};
 use khairan_protocol::{CalendarEvent, CalendarSourceStatus, PermissionValue};
@@ -191,16 +191,12 @@ mod live {
         read_list(&folder.join("calendars.txt"))
     }
 
-    /// The user's own addresses (`KHAIRAN_EMAIL`): Windows' accounts are not read.
-    fn my_emails() -> Vec<String> {
-        khairan_audio_common::env::var("EMAIL")
-            .map(|e| e.split(',').map(|x| x.trim().to_lowercase()).filter(|x| x.contains('@')).collect())
-            .unwrap_or_default()
-    }
-
     fn answer(from: &ZonedDateTime, to: &ZonedDateTime) -> Outgoing {
-        let (sources, statuses) = read(list().as_deref(), &home(), &URLS, URL_WAIT, read_local);
-        Outgoing::Calendar { events: events(&sources, from, to, &my_emails()), sources: statuses }
+        let list = list();
+        let (sources, statuses) = read(list.as_deref(), &home(), &URLS, URL_WAIT, read_local);
+        // Windows' accounts are not read.
+        let me = own_addresses(vec![], khairan_audio_common::env::var("EMAIL").as_deref(), &entries(list.as_deref().unwrap_or_default()));
+        Outgoing::Calendar { events: events(&sources, from, to, &me), sources: statuses }
     }
 
     /// One thread answers the requests in the order they come.
@@ -279,6 +275,23 @@ mod tests {
         let found = events(&sources, &at("2026-12-01T00:00:00Z"), &at("2026-12-15T00:00:00Z"), &[]);
         assert_eq!(found.len(), 4, "two series of two");
         assert!(found.iter().all(|e| e.series.is_some() && e.attendees[0].name.as_deref() == Some("Camille Martin")));
+    }
+
+    #[test]
+    fn whoever_reads_their_own_google_calendar_is_not_their_own_guest() {
+        let own = "https://calendar.google.com/calendar/ical/Camille%40example.org/private-1a2b/basic.ics";
+        let list = format!("{own}\nhttps://calendar.example.org/team.ics\n");
+        let cache = UrlCache::new(
+            Box::new(|url: &str| Some(ics("Équipe", if url.contains("google") { "own" } else { "team" }))),
+            Box::new(Instant::now),
+        );
+        let (sources, _) = read(Some(&list), Path::new("C:\\Users\\camille"), &cache, WAIT, |_| Ok(None));
+        let (from, to) = (at("2026-12-01T00:00:00Z"), at("2026-12-08T00:00:00Z"));
+        let found = events(&sources, &from, &to, &own_addresses(vec![], None, &entries(&list)));
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|e| e.attendees[0].me), "in their team's calendar too: {found:?}");
+        let found = events(&sources, &from, &to, &own_addresses(vec![], None, &entries("https://calendar.example.org/team.ics\n")));
+        assert!(found.iter().all(|e| !e.attendees[0].me));
     }
 
     #[test]

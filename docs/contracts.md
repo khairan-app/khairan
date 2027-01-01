@@ -620,7 +620,9 @@ it. How the core reads the sidecar's lines and log
 
 - `diarization.voiceprints` and `file_done.voiceprints`: see [Voiceprints](#voiceprints).
 - `calendar`: `location`, `url`, `notes` (the event's description) and `calendar` (the name of
-  the calendar it comes from) are optional, `null` when unknown; `attendees` may be empty.
+  the calendar it comes from) are optional, `null` when unknown; `attendees` may be empty. Where no
+  attendee of an event is `me`, the core marks whoever bears the name given in the settings
+  (`profile.name`): the same words in any order, case or accents, or those of their address.
   `series` (optional) is the id of the recurring series an occurrence belongs to, the
   same for all its occurrences (macOS: the event's identifier; Linux and Windows: its `UID`);
   absent for a one-off event, and from older sidecars.
@@ -1047,7 +1049,9 @@ Same protocol; what differs:
 - **`calendar_events`**: Evolution Data Server's local cache
   (`~/.cache/evolution/calendar/*/cache.db`, `~/.local/share/evolution/calendar/*/calendar.ics`)
   and the `.ics` files or addresses listed in `<data folder>/calendars.txt`; recurrences,
-  exceptions and cancellations expanded; `me` from GNOME's online accounts or `KHAIRAN_EMAIL`.
+  exceptions and cancellations expanded; `me` from GNOME's online accounts and `KHAIRAN_EMAIL`. When
+  neither gives an address, from the secret address of a Google calendar, which holds its owner's
+  (`calendar_list::owner`), if the list has those of one person only.
   Recurrence rules read `FREQ` (daily to yearly), `INTERVAL`, `COUNT`, `UNTIL`,
   `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `BYSETPOS` and `WKST`; a rule with any other part
   (`BYWEEKNO`, `BYYEARDAY`, `BYHOUR`…) or a malformed value lists only its first occurrence (with
@@ -1145,7 +1149,7 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   environment, else the one Windows is set to use, and the certificate is checked against
   Windows' authorities and Mozilla's list. A file is opened only when it is on a drive of this
   computer, its links and junctions followed without leaving it. `me` comes from `KHAIRAN_EMAIL`
-  only. Each answer also gives `sources`. The requests are answered by one thread, apart from the
+  or a Google secret address, as on Linux. Each answer also gives `sources`. The requests are answered by one thread, apart from the
   listening.
 - **Echo cancellation**: WebRTC AEC3 on the microphone, through `sonora` (a pure Rust port of
   WebRTC's audio processing; `webrtc-audio-processing`'s C++ build does not build with MSVC).
