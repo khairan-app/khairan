@@ -300,7 +300,9 @@ loudspeakers, nothing the others said came back under « Moi ».
   (`windows::in_its_own_turn`), never inside a call of WebView2. When what draws a page ends by itself (short of memory, stopped
   by an antivirus), WebView2 leaves an error or an empty window: `page_ended.rs` hears it, then loads the page again, or makes the
   window again when the program of every page has ended; three times a minute at most, and never while Windows closes the session.
-  On macOS and Linux nothing does it yet. The island is macOS only.
+  On macOS and Linux nothing does it yet. WebView2 also remembers as a browser does (the addresses of the pages, the fields, the
+  reports of its crashes): `windows::as_made` turns off what can be, and `engine_memory.rs` takes the rest away each time the engine
+  starts and with "Delete everything". The island is macOS only.
 - **Interface** (#998): `platform.ts` detects Windows from the user agent (`Windows NT`, WebView2);
   screens branch on `isLinux` and `isWindows`, so a browser on another system (`other`) keeps the
   macOS texts. On Windows, Settings → "Micro et son" shows the microphone's privacy setting and the

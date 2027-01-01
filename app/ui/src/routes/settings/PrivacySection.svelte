@@ -6,10 +6,6 @@
   import { formatBytes, shortDate } from '../../lib/format';
   import { confirmDialog, copyText, toast, toastError, undoButton } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
-  import { clearOpened } from '../../lib/opened.svelte';
-  import { clearHomeDraft } from '../../lib/homeDraft.svelte';
-  import { clearHiddenSummaries } from '../../lib/summaryMissing';
-  import { forgetCaptureDraft } from '../../lib/draft';
   import Icon from '../../lib/components/Icon.svelte';
   import TagInput from '../../lib/components/TagInput.svelte';
   import NumberInput from '../../lib/components/NumberInput.svelte';
@@ -153,16 +149,10 @@
       typeToConfirm: t('SUPPRIMER'),
     }))) return;
     try {
+      // What the pages keep by themselves goes too (`dataDeleted.ts`).
       await api.deleteAllData();
       filesUsage = { files: 0, bytes: 0 };
       voices = [];
-      // The meetings remembered for the palette: their ids hold their dates and titles.
-      clearOpened();
-      // The home's draft, kept locally: user text too.
-      clearHomeDraft();
-      // The meetings hidden from the home screen, by their ids too.
-      clearHiddenSummaries();
-      forgetCaptureDraft();
       toast(t('Toutes les données ont été supprimées.'));
       navigate('/meetings');
     } catch (e) {

@@ -174,7 +174,18 @@ pub(crate) async fn doctor(st: State<'_, AppState>) -> R<Vec<DoctorItem>> {
 pub(crate) async fn delete_all_data(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<()> {
     main_window_only(&window)?;
     let core = st.core.clone();
-    tauri::async_runtime::spawn_blocking(move || core.delete_all_data()).await.map_err(|e| e.to_string())?.map_err(er)
+    let deleted = tauri::async_runtime::spawn_blocking(move || core.delete_all_data()).await.map_err(|e| e.to_string())?.map_err(er);
+    // Asked too when the core answers that a file of its own stays there, which is then what the user reads.
+    #[cfg(windows)]
+    if let Err(why) = crate::engine_memory::forget(&window).await {
+        tracing::warn!("the engine of the pages still remembers them: {why}");
+        return deleted.and(Err(khairan_core::i18n::tr(
+            st.core.settings().lang(),
+            "Vos données sont supprimées, sauf les adresses des pages ouvertes, que Windows garde encore avec le titre des réunions. Quittez Khairan et ouvrez-le de nouveau pour les effacer.",
+            "Your data is deleted, except the addresses of the pages opened, which Windows still keeps with the titles of the meetings. Quit Khairan and open it again to erase them.",
+        )));
+    }
+    deleted
 }
 
 /// Off the UI thread: on Linux, reading the sound server state runs `pactl`.

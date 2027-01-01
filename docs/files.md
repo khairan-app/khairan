@@ -63,6 +63,7 @@ version and edit it, rather than starting from an empty file.
 
 - The app and the CLI: see [Installation](guide/installation.md).
 - Starting at login: `~/Library/LaunchAgents/Khairan.plist` (macOS), `~/.config/autostart/Khairan.desktop` (Linux).
+- `%LOCALAPPDATA%\app.khairan.app\` (Windows): what the app's pages keep for themselves (the theme, a draft…), and what WebView2, the part of Edge that draws them, writes as a browser does. Khairan takes out of it the addresses of the pages you opened each time it starts WebView2 again, and with "Delete everything" ([`SECURITY.md`](../SECURITY.md)).
 - `khairan skill install` copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and registers the MCP server in your agent CLIs' own configuration ([`docs/adapters.md`](adapters.md#sténo-in-the-users-agent-khairan-skill-install)).
 - The automatic export, when turned on, writes `<meeting id>.md` files to the folder you chose.
 - The sync through your online storage, when turned on, writes encrypted files (`.kdat`) in a `Khairan` folder of the storage you chose, with a `READ-ME.txt`. "Stop" leaves them there; the last device that leaves the group ("Stop syncing") deletes them.

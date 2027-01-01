@@ -54,6 +54,16 @@ export function dismissConsent(meetingId: string): void {
   }
 }
 
+/** « Tout supprimer »: a meeting id holds the date and the title of its meeting. The Live screen's other banner goes too (same key). */
+export function forgetDismissed(): void {
+  consentReminder.dismissed = null;
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // Storage unavailable: nothing was kept.
+  }
+}
+
 /** Copies the consent message (in the meeting's project language if set), then hides the reminder. */
 export async function copyConsent(meeting: Pick<Meeting, 'id' | 'project_id'> | null): Promise<void> {
   const lang = projects.list.find((p) => p.id === meeting?.project_id)?.language;

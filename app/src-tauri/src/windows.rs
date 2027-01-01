@@ -71,7 +71,7 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
         tracing::warn!("window `{label}` is not declared in tauri.conf.json");
         return None;
     };
-    let mut config = drawn_at(declared, crate::screens::text_scale());
+    let mut config = as_made(declared, crate::screens::text_scale());
     if let Some(r) = route {
         config.url = WebviewUrl::App(page_with_route(r).into());
     }
@@ -79,7 +79,13 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
         Ok(w) => {
             tracing::info!("window `{label}` created");
             #[cfg(windows)]
-            crate::page_ended::watch(&w);
+            {
+                crate::page_ended::watch(&w);
+                // The engine starts with the first window. Later, this would take away the pages that another one goes back to.
+                if app.webview_windows().len() == 1 {
+                    crate::engine_memory::forget_at_start(&w);
+                }
+            }
             crate::app_icon::apply_to_new_window(app, &w);
             // A new page has nothing to save, whatever a previous one said last.
             if label == "main" {
@@ -96,9 +102,21 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
     }
 }
 
-/// A declared window, as much larger as its page is drawn when the text of the system is (`screens::text_scale`).
-fn drawn_at(declared: &WindowConfig, text: f64) -> WindowConfig {
-    WindowConfig { width: declared.width * text, height: declared.height * text, ..declared.clone() }
+/// What WebView2 is started with: what wry asks of it by itself, which this replaces, and to send Microsoft no report of a page that
+/// crashed. WebView2 has an option for it (`IsCustomCrashReportingEnabled`), which wry does not give: it puts this same switch.
+const ENGINE_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --autoplay-policy=no-user-gesture-required --edge-webview-disable-crash-reporting=1";
+
+/// A declared window as it is made: as much larger as its page is drawn when the text of the system is (`screens::text_scale`), and
+/// with an engine that neither remembers what is typed nor sends the reports of its crashes (`engine_memory.rs`).
+fn as_made(declared: &WindowConfig, text: f64) -> WindowConfig {
+    WindowConfig {
+        width: declared.width * text,
+        height: declared.height * text,
+        general_autofill_enabled: false,
+        additional_browser_args: Some(ENGINE_ARGUMENTS.to_owned()),
+        ..declared.clone()
+    }
 }
 
 /// How long a window that was destroyed may take to be gone: until then, no other one takes its name.
@@ -384,9 +402,32 @@ mod tests {
         let conf: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let main = conf.app.windows.iter().find(|w| w.label == "main").unwrap();
         let size = |c: &WindowConfig| (c.width, c.height, c.min_width, c.min_height);
-        assert_eq!(size(&drawn_at(main, 1.0)), size(main));
+        assert_eq!(size(&as_made(main, 1.0)), size(main));
         // The smallest size stays: half of the screen holds the window, whatever the text.
-        assert_eq!(size(&drawn_at(main, 1.5)), (1800.0, 1170.0, Some(860.0), Some(560.0)));
+        assert_eq!(size(&as_made(main, 1.5)), (1800.0, 1170.0, Some(860.0), Some(560.0)));
+    }
+
+    /// WebView2 is Edge: unless it is told otherwise, it writes on the disk what the fields of a page hold, to propose it again.
+    #[test]
+    fn the_engine_does_not_remember_what_is_typed_in_a_window() {
+        let conf: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        for declared in &conf.app.windows {
+            assert!(!as_made(declared, 1.0).general_autofill_enabled, "{}", declared.label);
+        }
+    }
+
+    /// The report of a page that crashed holds pieces of its memory, so maybe of a meeting. Every window asks the same of the
+    /// engine, which they share: WebView2 refuses to make one that asks for something else.
+    #[test]
+    fn the_engine_does_not_send_the_reports_of_its_crashes() {
+        let conf: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        for declared in &conf.app.windows {
+            let asked = as_made(declared, 1.0).additional_browser_args.unwrap_or_default();
+            assert!(asked.contains("--edge-webview-disable-crash-reporting=1"), "{}: {asked}", declared.label);
+            // What wry asks when it is told nothing.
+            assert!(asked.contains("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"), "{}: {asked}", declared.label);
+            assert!(asked.contains("--autoplay-policy=no-user-gesture-required"), "{}: {asked}", declared.label);
+        }
     }
 
     #[test]
