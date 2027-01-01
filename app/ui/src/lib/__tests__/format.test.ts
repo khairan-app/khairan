@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   calendarDate, cap, cleanSnippet, clockDuration, sentence, shortDuration, stripLeadingIcon, dayLabel, debounce, duration, fullDate, highlight, INTENT_LABEL, isoDate,
-  offset, relDay, shortDate, sinceDay, STATUS_LABEL, time, timeS, upcomingDay,
+  longDate, offset, relDay, shortDate, sinceDay, STATUS_LABEL, time, timeS, upcomingDay,
   wideClock,
 } from '../format';
 import { locale, setLang } from '../i18n.svelte';
@@ -45,14 +45,14 @@ describe('dates', () => {
     expect(relDay('2026-11-26T09:05:00+01:00')).toBe('09:05');
     expect(relDay('2026-11-25T09:05:00+01:00')).toBe('Hier');
     expect(relDay('2026-11-23T09:05:00+01:00')).toBe('Lun');
-    expect(relDay('2026-11-01T09:05:00+01:00')).toBe('1 nov.');
+    expect(relDay('2026-11-01T09:05:00+01:00')).toBe('1er nov.');
   });
 
   it('says since when, after « depuis »', () => {
     expect(sinceDay('2026-11-26T09:05:00+01:00')).toBe('09:05');
     expect(sinceDay('2026-11-25T23:59:00+01:00')).toBe('hier');
     expect(sinceDay('2026-11-23T09:05:00+01:00')).toBe('lundi');
-    expect(sinceDay('2026-11-01T09:05:00+01:00')).toBe('le 1 nov.');
+    expect(sinceDay('2026-11-01T09:05:00+01:00')).toBe('le 1er nov.');
     expect(sinceDay('2025-11-24T09:05:00+01:00')).toBe('le 24 nov. 2025');
     // Another device's clock can be ahead: a time, never a day to come.
     expect(sinceDay('2026-11-27T00:10:00+01:00')).toBe('00:10');
@@ -70,13 +70,29 @@ describe('dates', () => {
     expect(relDay('2025-11-24T09:05:00+01:00')).toBe('24 nov. 2025');
     // A due date (calendar day) next year, and a date-only one on 1 January read at local midnight.
     expect(shortDate('2027-01-15')).toBe('15 janv. 2027');
-    expect(shortDate('2026-01-01')).toBe('1 janv.');
+    expect(shortDate('2026-01-01')).toBe('1er janv.');
     // The current year keeps its short form.
     expect(dayLabel('2026-11-23T09:00:00+01:00')).toBe('Lundi 23 novembre');
     expect(shortDate('2026-11-26T10:30:06+01:00')).toBe('26 nov.');
     setLang('en');
     expect(dayLabel('2025-11-24T10:00:00+01:00')).toBe('Monday, November 24, 2025');
     expect(shortDate('2025-11-24T10:00:00+01:00')).toBe('Nov 24, 2025');
+    setLang('fr');
+  });
+
+  it('writes the first of a month as French says it, and as the core does', () => {
+    expect(fullDate('2026-03-01T09:00:00+01:00')).toBe('Dimanche 1er mars 2026');
+    expect(longDate('2026-03-01T09:00:00+01:00')).toBe('1er mars 2026');
+    expect(dayLabel('2026-10-01T09:00:00+02:00')).toBe('Jeudi 1er octobre');
+    expect(dayLabel('2025-12-01T09:00:00+01:00')).toBe('Lundi 1er décembre 2025');
+    expect(upcomingDay('2027-01-01T09:00:00+01:00')).toBe('1er janv. 2027');
+    // A day, and the first only: neither the 11th, nor the 21st, nor one o'clock.
+    expect(shortDate('2026-11-11T09:00:00+01:00')).toBe('11 nov.');
+    expect(shortDate('2026-10-21T09:00:00+02:00')).toBe('21 oct.');
+    expect(time('2026-11-26T01:01:00+01:00')).toBe('01:01');
+    setLang('en');
+    expect(fullDate('2026-03-01T09:00:00+01:00')).toBe('Sunday, March 1, 2026');
+    expect(longDate('2026-03-01T09:00:00+01:00')).toBe('March 1, 2026');
     setLang('fr');
   });
 

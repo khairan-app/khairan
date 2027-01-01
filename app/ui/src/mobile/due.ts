@@ -1,5 +1,5 @@
 // The due date of an action, as the phone says it, and the groups of the Actions list.
-import { calendarDate, isoDate, shortDate } from '../lib/format';
+import { calendarDate, cap, inWords, isoDate, shortDate } from '../lib/format';
 import { isOverdue } from '../lib/group';
 import { locale, t } from '../lib/i18n.svelte';
 import type { Action } from '../lib/types';
@@ -30,8 +30,7 @@ export function dueWord(due: string, from = today()): string {
 /** « Vendredi 22 janvier », for the action's own page. */
 export function dueDay(due: string): string {
   if (daysUntil(due) === null) return due;
-  const day = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(calendarDate(due.slice(0, 10)));
-  return day.charAt(0).toUpperCase() + day.slice(1);
+  return cap(inWords(calendarDate(due.slice(0, 10)), { weekday: 'long', day: 'numeric', month: 'long' }));
 }
 
 export type DueGroup = { key: 'late' | 'week' | 'other' | 'none'; name: string; items: Action[] };

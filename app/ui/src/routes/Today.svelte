@@ -14,7 +14,7 @@
   import { isOverdue, overdueFirst } from '../lib/group';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
-  import { duration, fullDate, isoDate, relDay, shortDate, time, wideClock } from '../lib/format';
+  import { duration, fullDate, inWords, isoDate, relDay, shortDate, time, wideClock } from '../lib/format';
   import { ownerName } from '../lib/components/speakers';
   import { refocusList, toastError } from '../lib/ui.svelte';
   import { live } from '../lib/live.svelte';
@@ -26,7 +26,7 @@
   import { firstDayHidden, hideFirstDay } from '../lib/firstDay';
   import Icon from '../lib/components/Icon.svelte';
   import OldAppNotice from '../lib/components/OldAppNotice.svelte';
-  import { i18n, locale, t, tn } from '../lib/i18n.svelte';
+  import { i18n, t, tn } from '../lib/i18n.svelte';
   import { roving } from '../lib/roving';
   import DayNoteCard from '../lib/components/DayNoteCard.svelte';
   import { isOwnLine, saveCaptureChoice, savedCaptureChoice, sendDayLine, type CaptureChoice } from '../lib/dayNote.svelte';
@@ -102,7 +102,7 @@
   }
   const recallOf = (i: DayItem) => (recall && recall.key === nextKey && itemKey(i) === nextKey ? recallLine(recall.brief) : '');
 
-  const longDay = $derived(new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(now));
+  const longDay = $derived(inWords(now, { weekday: 'long', day: 'numeric', month: 'long' }));
 
   // A newer load replaces an older one still in flight (meetings and notes each have their own).
   // Each source keeps what it last loaded when another fails; the timeline only claims the day is

@@ -14,7 +14,8 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import { ICON_PATHS } from '../components/Icon.svelte';
-import { locale, t } from '../i18n.svelte';
+import { inWords } from '../format';
+import { t } from '../i18n.svelte';
 import { toast, toastError } from '../ui.svelte';
 import { refKey, scanLine, scanReferences, scanWikilinkLine, titleLabel, type ScannedReference, type ScannedWikilink } from '../references';
 import { REFERENCE_SCAN } from './linkMatch';
@@ -229,7 +230,7 @@ export function kindLabel(kind: LinkKind): string {
 /** « 12 mars »; `''` for a value that is not a date. */
 export function dayMonth(iso: string): string {
   const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(d) : '';
+  return Number.isFinite(d.getTime()) ? inWords(d, { day: 'numeric', month: 'long' }) : '';
 }
 
 /**

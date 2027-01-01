@@ -118,7 +118,10 @@ export function mockDayNotes(core: {
       }
       const day = dayOf(now);
       for (const [id, d] of days) if (d === day) days.delete(id);
-      const date = new Intl.DateTimeFormat(core.english() ? 'en-GB' : 'fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+      const long = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } as const;
+      const date = core.english()
+        ? new Intl.DateTimeFormat('en-GB', long).format(now)
+        : new Intl.DateTimeFormat('fr-FR', long).format(now).replace(' 1 ', ' 1er ');
       const title = (date.charAt(0).toUpperCase() + date.slice(1)).replace(',', '');
       const { id } = core.create({ title, body, writeId: a.writeId });
       days.set(id, day);

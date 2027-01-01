@@ -224,9 +224,9 @@ test('« Jours précédents »: the last seven, Escape closes it, and « Toutes 
   await page.keyboard.press('Enter');
   const menu = page.getByRole('menu');
   await expect(menu.getByRole('menuitem')).toHaveText([
-    'Lundi 14 décembre', 'Vendredi 11 décembre', 'Jeudi 10 décembre', 'Mardi 8 décembre', 'Jeudi 3 décembre', 'Mardi 1 décembre', 'Lundi 30 novembre',
+    'Lundi 14 décembre', 'Vendredi 11 décembre', 'Jeudi 10 décembre', 'Mardi 8 décembre', 'Jeudi 3 décembre', 'Mardi 1er décembre', 'Lundi 30 novembre',
     'Toutes les notes du jour',
-  ].map((s) => new RegExp(s.replace("1 déc", "1(er)? déc"))));
+  ]);
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(button).toBeFocused();

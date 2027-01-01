@@ -2,6 +2,7 @@
 import { withAddedLines } from './addedLines';
 import { arrivals, withArrivals } from './arrivals';
 import { MEMO_CONFLICT, errorCode } from './errors';
+import { inWords } from './format';
 import { t } from './i18n.svelte';
 import { plainLine } from './plainLine';
 import type { Memo, MemoDeletion, MemoSummary, MemosChanged, SearchHit } from './types';
@@ -27,7 +28,7 @@ export function memoLabel(m: Pick<MemoSummary, 'title' | 'first_line' | 'created
   if (line) return line;
   const d = new Date(m.created_at);
   if (!Number.isFinite(d.getTime())) return m.created_at;
-  return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+  return inWords(d, { day: 'numeric', month: 'long', year: 'numeric' }, lang === 'en' ? 'en-GB' : 'fr-FR');
 }
 
 /**

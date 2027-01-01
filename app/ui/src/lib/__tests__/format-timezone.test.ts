@@ -21,7 +21,7 @@ describe('due dates west of UTC', () => {
 
   it('shows a date-only due date on its own day', () => {
     expect(shortDate('2026-12-05')).toBe('5 déc.');
-    expect(shortDate('2027-01-01')).toBe('1 janv. 2027');
+    expect(shortDate('2027-01-01')).toBe('1er janv. 2027');
   });
 
   it('builds a date-only value at local midnight', () => {
