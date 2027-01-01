@@ -4,20 +4,26 @@ import { locale, t, tk, type Lang } from './i18n.svelte';
 import { plainText } from './markdown';
 import type { Request } from './types';
 
-/** Formateurs `Intl` mis en cache par locale et par options. */
+/**
+ * `Intl` formatters, kept by locale and options: making one costs as much as writing twenty dates. Each keeps the time zone it is
+ * made with, when a computer travels with the app open: they all write the time of Greenwich, and `written` gives them ours as if
+ * it were that one.
+ */
 const cache = new Map<string, Intl.DateTimeFormat>();
-const dtf = (o: Intl.DateTimeFormatOptions, tag = locale()) => {
+/** `d` as `Intl` writes it with `o`, in the time zone of now. */
+export function written(d: Date, o: Intl.DateTimeFormatOptions, tag = locale()): string {
   const k = tag + JSON.stringify(o);
   let f = cache.get(k);
-  if (!f) cache.set(k, (f = new Intl.DateTimeFormat(tag, o)));
-  return f;
-};
+  if (!f) cache.set(k, (f = new Intl.DateTimeFormat(tag, { ...o, timeZone: 'UTC' })));
+  // To the second: `getTimezoneOffset` rounds to the minute, and the hour of Paris was not whole before 1911.
+  return f.format(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()));
+}
 /**
  * A date in words. French says « 1er janvier », as the core writes the title of a note of the day, and `Intl` « 1 janvier »:
  * a day is written with this function, never with `Intl` alone.
  */
 export function inWords(d: Date, o: Intl.DateTimeFormatOptions, tag = locale()): string {
-  const words = dtf(o, tag).format(d);
+  const words = written(d, o, tag);
   return o.month && tag.startsWith('fr') ? words.replace(/\b1(?=\s\p{L})/u, '1er') : words;
 }
 const O_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
@@ -82,7 +88,7 @@ export function dayLabel(iso: string): string {
 }
 
 /** « Lun », « Mar »… */
-const shortWeekday = (d: Date) => cap(dtf({ weekday: 'short' }).format(d).replace('.', ''));
+const shortWeekday = (d: Date) => cap(written(d, { weekday: 'short' }).replace('.', ''));
 
 export function relDay(iso: string): string {
   const d = new Date(iso);
@@ -101,7 +107,7 @@ export function sinceDay(iso: string): string {
   const diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000);
   if (diff <= 0) return time(iso);
   if (diff === 1) return t('hier');
-  if (diff < 7) return dtf({ weekday: 'long' }).format(d);
+  if (diff < 7) return written(d, { weekday: 'long' });
   return t('le {date}', { date: shortDate(iso) });
 }
 
