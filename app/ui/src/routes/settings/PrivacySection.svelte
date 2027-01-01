@@ -2,14 +2,11 @@
   import { flushSync, onMount } from 'svelte';
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import { api } from '../../lib/api';
+  import { deleteEverything } from '../../lib/dataDeleted';
   import type { MemoFilesUsage, RememberedVoice, Settings } from '../../lib/types';
   import { formatBytes, shortDate } from '../../lib/format';
   import { confirmDialog, copyText, toast, toastError, undoButton } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
-  import { clearOpened } from '../../lib/opened.svelte';
-  import { clearHomeDraft } from '../../lib/homeDraft.svelte';
-  import { clearHiddenSummaries } from '../../lib/summaryMissing';
-  import { forgetCaptureDraft } from '../../lib/draft';
   import Icon from '../../lib/components/Icon.svelte';
   import TagInput from '../../lib/components/TagInput.svelte';
   import NumberInput from '../../lib/components/NumberInput.svelte';
@@ -22,13 +19,15 @@
   let { settings = $bindable() }: { settings: Settings } = $props();
   let filesUsage = $state<MemoFilesUsage | null>(null);
 
-  onMount(() => {
+  /** What this page shows of the data itself. */
+  function load() {
     void api.memoFilesUsage().then(
       (u) => (filesUsage = u),
       () => {},
     );
     void loadVoices();
-  });
+  }
+  onMount(load);
 
   const autosave = useAutosave();
 
@@ -153,20 +152,15 @@
       typeToConfirm: t('SUPPRIMER'),
     }))) return;
     try {
-      await api.deleteAllData();
+      await deleteEverything();
       filesUsage = { files: 0, bytes: 0 };
       voices = [];
-      // The meetings remembered for the palette: their ids hold their dates and titles.
-      clearOpened();
-      // The home's draft, kept locally: user text too.
-      clearHomeDraft();
-      // The meetings hidden from the home screen, by their ids too.
-      clearHiddenSummaries();
-      forgetCaptureDraft();
       toast(t('Toutes les données ont été supprimées.'));
       navigate('/meetings');
     } catch (e) {
       toastError(e);
+      // All of it may be there, or only what could not go.
+      load();
     }
   }
 </script>

@@ -10,6 +10,7 @@
   import { initSaveOnQuit } from '../lib/saveOnQuit';
   import { initProjects } from '../lib/projects.svelte';
   import { markOpened, initOpened } from '../lib/opened.svelte';
+  import { initDataDeleted } from '../lib/dataDeleted';
   import { updates, initUpdates, updateBadge } from '../lib/updates.svelte';
   import { api, isTauri } from '../lib/api';
   import { MAIN_SECTIONS, SETTINGS_SECTIONS } from '../lib/sections';
@@ -204,6 +205,7 @@
     // launch, before this screen was ready.
     return initOpenedFiles();
   });
+  onMount(() => initDataDeleted());
   onMount(() => initStopPrompt());
   onMount(() => initSaveOnQuit());
   onMount(() => {

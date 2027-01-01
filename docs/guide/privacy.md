@@ -46,7 +46,8 @@
 - **Everything is stored locally**: database `~/Library/Application Support/Khairan/khairan.db` on
   macOS, `~/.local/share/Khairan/khairan.db` on Linux, `%LOCALAPPDATA%\Khairan\khairan.db` on Windows
   (readable by your account only; on Windows, by the administrators of the computer too, as the rest of your files).
-  No Khairan server, no telemetry, no account. Every file and folder Khairan keeps, and the ones you can add to customise it:
+  No Khairan server, no telemetry, no account. On Windows, the part of Edge that draws the pages (WebView2) asks Microsoft for its
+  own settings and updates, with nothing of what Khairan holds ([`SECURITY.md`](../../SECURITY.md)). Every file and folder Khairan keeps, and the ones you can add to customise it:
   [`docs/files.md`](../files.md).
 - **Your other devices** get your notes, projects and finished meetings only if you turn that on in
   Settings → Sync: directly from one device to the other, or through your own online storage, encrypted
@@ -61,7 +62,8 @@
   is in its [privacy policy](../privacy-policy.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
   connectors, remembered voices, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
-  On Windows the calendars you added go too, private addresses included; on Linux your `calendars.txt` stays.
+  On Windows the calendars you added go too, private addresses included, and what the part of Edge that draws the pages remembers
+  of them; on Linux your `calendars.txt` stays.
   Other settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
   CLIs (exact scope in [`SECURITY.md`](../../SECURITY.md)).
 - **Backups** (full copies of the database, mode 600) sit in the `backups/` folder next to it:

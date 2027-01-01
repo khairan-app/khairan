@@ -11,7 +11,7 @@ import { t } from './i18n.svelte';
 import { dismissToast, toast } from './ui.svelte';
 import { DRAFT_MAX_CHARS, capped, keptDraft, readDraft } from './draft';
 
-const KEY = 'steno.home-draft';
+export const HOME_DRAFT_KEY = 'steno.home-draft';
 /** The longest draft kept across a restart (`draft.ts`). */
 export const HOME_DRAFT_MAX_CHARS = DRAFT_MAX_CHARS;
 /** Wait after the last key before the draft is written: never once per key. */
@@ -19,10 +19,10 @@ export const HOME_DRAFT_SAVE_AFTER_MS = 500;
 /** How long « Rétablir le brouillon » is offered after Escape. */
 const UNDO_MS = 8000;
 
-export const homeDraft = $state({ text: readDraft(KEY) ?? '' });
+export const homeDraft = $state({ text: readDraft(HOME_DRAFT_KEY) ?? '' });
 
 /** Removed when it holds nothing but white space. */
-const kept = keptDraft(KEY, HOME_DRAFT_SAVE_AFTER_MS, () => (homeDraft.text.trim() ? capped(homeDraft.text) : null));
+const kept = keptDraft(HOME_DRAFT_KEY, HOME_DRAFT_SAVE_AFTER_MS, () => (homeDraft.text.trim() ? capped(homeDraft.text) : null));
 
 /** Writes now a draft still waiting for its delay (the window is hidden or goes away, the app quits). */
 export const flushHomeDraft = kept.flush;

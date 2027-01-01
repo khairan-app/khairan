@@ -53,7 +53,9 @@
 - **Tout est stocké localement** : base `~/Library/Application Support/Khairan/khairan.db` sur
   macOS, `~/.local/share/Khairan/khairan.db` sous Linux, `%LOCALAPPDATA%\Khairan\khairan.db` sous Windows
   (lisible par votre compte seulement ; sous Windows, aussi par les administrateurs de l’ordinateur, comme vos autres fichiers).
-  Pas de serveur Khairan, pas de télémétrie, pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour
+  Pas de serveur Khairan, pas de télémétrie, pas de compte. Sous Windows, le composant d’Edge qui dessine les pages (WebView2)
+  demande à Microsoft ses propres réglages et mises à jour, sans rien de ce que contient Khairan
+  ([`SECURITY.md`](../../SECURITY.md), en anglais). Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour
   le personnaliser : [`docs/files.md`](../files.md) (en anglais).
 - **Vos autres appareils** ne reçoivent vos notes, vos projets et vos réunions finies que si vous
   l'activez dans Réglages → Synchronisation : directement d'un appareil à l'autre, ou par votre propre
@@ -71,7 +73,7 @@
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
   et connecteurs enregistrés, les voix mémorisées, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
   texte supprimé n'y reste. Sous Windows, les calendriers ajoutés sont effacés aussi,
-  adresses privées comprises ; sous Linux, votre `calendars.txt` reste. Les autres réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
+  adresses privées comprises, ainsi que ce que le composant d’Edge qui dessine les pages en a retenu ; sous Linux, votre `calendars.txt` reste. Les autres réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
   pas l'historique des autres CLI d'agent (périmètre exact dans [`SECURITY.md`](../../SECURITY.md)).
 - **Sauvegardes** (copies complètes de la base, droits 600) dans le dossier `backups/` à côté
   d'elle : une par jour d'utilisation, gardée 7 jours au plus (moins avec une rétention des

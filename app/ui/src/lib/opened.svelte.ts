@@ -2,13 +2,13 @@
 import { api, onEvent } from './api';
 import { pushRecent } from './palette';
 
-const KEY = 'steno.palette.recent';
+export const OPENED_KEY = 'steno.palette.recent';
 /** What a meeting id can be (as `paths::valid_meeting_id` in the core): anything else names none. */
 const MEETING_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 function load(): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    const v = JSON.parse(localStorage.getItem(OPENED_KEY) ?? '[]');
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 8) : [];
   } catch {
     return [];
@@ -19,8 +19,8 @@ export const opened = $state<{ ids: string[] }>({ ids: load() });
 
 function save(): void {
   try {
-    if (opened.ids.length) localStorage.setItem(KEY, JSON.stringify(opened.ids));
-    else localStorage.removeItem(KEY);
+    if (opened.ids.length) localStorage.setItem(OPENED_KEY, JSON.stringify(opened.ids));
+    else localStorage.removeItem(OPENED_KEY);
   } catch {
     // Stockage indisponible : la liste vit le temps de la session.
   }

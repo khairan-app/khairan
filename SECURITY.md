@@ -132,6 +132,16 @@ the system and the administrators.
     mcp` lists a public note's attachments by name and size only, never their content or text,
     and nothing of a confidential note; a note's reference to another note's file reads as
     missing everywhere (the export, `khairan mcp`).
+- **What draws the pages** (Windows): WebView2, a part of Edge, remembers them as a browser does, in
+  `%LOCALAPPDATA%\app.khairan.app`. Khairan tells it not to keep what you type. The rest cannot be turned off, so
+  Khairan takes it away each time WebView2 starts again, and with "Delete everything": the addresses of the pages
+  shown, which hold the titles of the meetings and the words you searched, the list of the files saved as a PDF, and the
+  report of a page that crashed, which may hold pieces of what it showed. What could not go, as a report still being written,
+  goes at the next start, and "Delete everything" says that it stays. Khairan 2.1.0 and 2.1.1 left all of this there,
+  what you typed included: the first start of a later version takes it away. What the pages keep by themselves (the theme, a
+  text being typed, the last meetings opened) is in the same folder, in a file where WebView2 adds each change at the end, so that a
+  text already sent or cleared can stay in it for a while: "Delete everything" erases this file too, and only the choices of display
+  are written again.
 - **"Delete everything"** (Settings → Privacy) deletes every meeting (transcript, speakers,
   notes, requests, summaries and their versions, decisions, actions, context, attached
   documents, participants), every note outside meetings (with its tags, references and attached files, `files/`), every
@@ -140,13 +150,14 @@ the system and the administrators.
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), the remembered voices (`voices/`), and
   empties the log files (`logs/`). On Windows it also deletes the calendars added in Settings (`calendars.txt`, with their
-  private addresses); on Linux that file, which you write by hand, is left as it is. This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
+  private addresses) and what WebView2 remembers of the pages (above); on Linux that file, which you write by hand, is left as it is. This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
   write-ahead log emptied, so the deleted text is left neither in `khairan.db` nor in
   `khairan.db-wal`. It keeps the settings (including your profile, the consent message, the
   excluded titles and summary templates), the downloaded audio models, the files you exported
   by hand (and any other file in the export folder), and what agent CLIs other than Claude Code
   and Codex keep in their own session history (see the next point). Files are removed, not overwritten: only disk encryption (FileVault, LUKS)
-  protects the blocks they used on the disk.
+  protects the blocks they used on the disk. The window also forgets what it keeps by itself: the texts being typed, and the last
+  meetings opened or hidden.
 - **Your agent CLI's own session history**: the CLI you chose may keep what Khairan sent it and
   its answers (Claude Code under `~/.claude/projects/`, for runs that resume the meeting's
   session; Codex under `~/.codex/sessions/`, for every run, summaries included). Permanently deleting a
@@ -432,6 +443,8 @@ its own vendor, under its own configuration, and is not listed here):
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` (and where they redirect) | Linux and Windows, only for the calendars you listed |
+| `go.microsoft.com` (and where it redirects) | Windows, the installer, only on a computer without WebView2, the part of Edge that draws Khairan's pages |
+| `config.edge.skype.com`, `edge.microsoft.com` | Windows, WebView2 by itself: its settings when it starts, then the updates of its parts (observed in January 2027) |
 | `tuf-repo-cdn.sigstore.dev`, `tuf-repo.github.com` | Only `sh install.sh <version>` for a version before 0.7.1: the trust roots the GitHub CLI fetches for `gh attestation verify` |
 
 The update check, the updates, the local AI models, the audio models on Linux and Windows, and the calendar addresses
@@ -439,6 +452,11 @@ go through the proxy that the environment gives (`HTTPS_PROXY`, `ALL_PROXY`). On
 the one that Windows is set to use, written in its settings or told by a script (PAC); directly when none of these
 takes a connection, and so do the audio models when the address of the proxy is an IPv6 one. Khairan does not sign in
 to it with your Windows session: any network could then pretend to have a proxy, and ask who you are.
+
+What WebView2 says to Microsoft there is its version, those of Windows and of its own parts, the kind of computer and of processor,
+the day it was installed and a number drawn at random that it keeps; nothing of Khairan's. It also follows Windows' setting for diagnostic data, and an
+app cannot turn that off ([what Microsoft says of it](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)).
+Khairan turns off what an app can: the check of the addresses by SmartScreen, and the reports of a page that crashed.
 
 ### Sync between your own devices
 

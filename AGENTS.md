@@ -246,6 +246,11 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Tauri on Windows: a window made inside a call of WebView2 (a synchronous command) freezes the app for good.
   `windows::get_or_create` takes a `Turn`, which `windows::in_its_own_turn` gives. A window
   added to `tauri.conf.json` is added to `tauri.windows.conf.json` too: Tauri replaces the whole list.
+- Tauri on Windows: WebView2 is Edge and remembers as it does, on the disk: the addresses of the pages, which hold titles, and what is typed.
+  A window is made with `windows::as_made` only, which gives all of them the same arguments: WebView2 refuses one that asks for something else
+  in the same folder. What a page takes out of `localStorage` stays in the engine's file too: a name that holds something of the user's goes in
+  `WITH_THE_DATA` (`app/ui/src/lib/dataDeleted.ts`), or « Tout supprimer » puts it back.
+  To see what the engine keeps, look for a word typed in the app in `%LOCALAPPDATA%\app.khairan.app\EBWebView`.
 - Tauri on Windows, screens of different scales: a window has the scale of the screen that holds most of it and is resized when that
   changes, and a hidden one keeps a scale that is no longer its screen's. Windows 11 also takes one that was hidden while a screen was
   plugged in to the main screen, as it shows it for the first time. Show one with `screens::show`, at its declared size, never at the size
