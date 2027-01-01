@@ -238,9 +238,14 @@ In the middle of a call, the audio service of Windows started again, the microph
 back: both voices are heard again (#1679). The app's screens with a contrast theme of Windows (#1675), and with its text at 150 and 200 %.
 The same under Windows accounts whose name has accents (« Hélène Lefèvre », and « Łukasz Żółć », which the computer's old code page
 cannot write), `install.ps1`, the update, the opening at login and the local AI included; not what goes through Explorer.
+Inside a Remote Desktop session, under an ordinary account: installed, a call heard through the sound of the session
+(« Remote Audio »), and listening that goes on by itself once the session was left in the middle of the call then taken up again.
+The same use from end to end, the models downloaded and a first meeting included, in a French Windows 11 25H2 just installed in a
+virtual machine, which still knows few certificate authorities (#1729).
 A real Teams call, on a person's own computer (30 December 2026, #958): the meeting took the right name and, on
 loudspeakers, nothing the others said came back under « Moi ».
-**Still to check, on someone's own computer**: a real call in Slack, Zoom and Meet, a Bluetooth headset, an agent signed in.
+**Still to check, on someone's own computer**: a real call in Slack, Zoom and Meet, a Bluetooth headset, a microphone that Remote
+Desktop passes on, an agent signed in.
 - **Audio sidecar** (`crates/khairan-audio-windows`, #961, `docs/contracts.md` §2): WASAPI process loopback of each
   watched app's root processes (process tree included), shared-mode microphone (the call's, without a chosen one), device lists and change notifications, microphone privacy setting, the
   shared transcription pipeline. Falls back to the whole output when an app's own capture stays
@@ -311,7 +316,9 @@ loudspeakers, nothing the others said came back under « Moi ».
   apps' audio, whose buttons open `ms-settings:privacy-microphone` and `ms-settings:sound`; the
   same section adds and removes calendar files and `https://` addresses (#1724,
   `CalendarSources.svelte`, `core::calendar_sources`, `khairan-audio-windows/src/calendar.rs`; no
-  Windows system calendar is read; not tried on a real Windows computer); call apps are programs (`zoom.exe`); the
+  Windows system calendar is read; tried in the installed app on GitHub's machines: a made-up file
+  as Outlook writes them, an address, what is refused, « Aujourd'hui », and the people invited to the meeting listened to); call apps are
+  programs (`zoom.exe`); the
   end-of-meeting retranscription offers the Canary languages, as on Linux. A note or a folder dragged
   in the page follows the pointer (`pageDrag.ts`), since the window takes the system's drops for the
   paths of dropped files and the page hears none. What WebView2 keeps of a browser (F5, Ctrl+R, Ctrl+P, Ctrl+J, and
