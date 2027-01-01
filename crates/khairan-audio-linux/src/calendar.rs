@@ -9,14 +9,15 @@
 //! 2. **fichiers ou adresses `.ics`** listés dans `~/.local/share/Khairan/calendars.txt` (une
 //!    entrée par ligne : chemin ou adresse https, `#` pour un commentaire) — par exemple
 //!    l'adresse iCal secrète d'un agenda Google ou un calendrier Outlook publié. Les adresses
-//!    sont relues au plus toutes les 10 minutes.
+//!    sont relues au plus toutes les 10 minutes ;
+//! 3. those added in Settings, in `calendars-added.txt` beside it, which the core writes. The user's own list is never written.
 //!
 //! Reading, fetching and formatting are `khairan_audio_common::calendar`, shared with Windows: a request never waits long for an
-//! address.
+//! address or for a disk. Each answer says what became of every calendar of both lists, named by its id.
 //!
 //! Addresses are only fetched over HTTPS (`webcal://` is an alias of `https://`): a secret
 //! calendar address carries its secret in the URL, so a plain `http://` entry is ignored, with a
-//! warning in the log naming only its host (`entry_source`).
+//! warning in the log naming only its host (`khairan_protocol::calendar_list`).
 //!
 //! « moi » : participant dont l'adresse est celle d'un compte en ligne de GNOME
 //! (`~/.config/goa-1.0/accounts.conf`), de `KHAIRAN_EMAIL` ou, à défaut, du seul agenda Google dont l'adresse secrète est dans la liste.
@@ -27,11 +28,10 @@ use std::time::Instant;
 use jiff::ZonedDateTime;
 
 use khairan_audio_common::calendar::{
-    self, MAX_LIST_BYTES, MAX_SOURCE_BYTES, Source, UrlCache, calname, list_entries, own_addresses, to_events, warn_source,
+    self, FilesApart, MAX_SOURCE_BYTES, Source, URL_TIMEOUT, URL_WAIT, UrlCache, linux, own_addresses, read_source_file, warn_source,
 };
-use khairan_audio_common::calendar::{URL_TIMEOUT, URL_WAIT, read_source_file};
-use khairan_audio_common::ical;
-use khairan_protocol::{CalendarEvent, PermissionValue};
+use khairan_protocol::calendar_list::{Listed, Refusal};
+use khairan_protocol::{CalendarEvent, CalendarSourceStatus, PermissionValue};
 
 fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_default()
@@ -49,16 +49,9 @@ fn data_dir() -> PathBuf {
     dirs::data_dir().unwrap_or_else(|| home().join(".local/share"))
 }
 
-/// Liste des `.ics` de l'utilisateur.
-pub(crate) fn list_file() -> PathBuf {
-    match khairan_audio_common::env::var_os("HOME") {
-        Some(h) => PathBuf::from(h).join("calendars.txt"),
-        None => khairan_audio_common::env::app_dir(&data_dir()).join("calendars.txt"),
-    }
-}
-
-fn user_entries() -> Vec<String> {
-    read_source_file(&list_file(), MAX_LIST_BYTES, "calendars.txt").map(|s| list_entries(&s)).unwrap_or_default()
+/// The data folder, where the core writes too.
+fn app_dir() -> PathBuf {
+    khairan_audio_common::env::var_os("HOME").map_or_else(|| khairan_audio_common::env::app_dir(&data_dir()), PathBuf::from)
 }
 
 /// `DisplayName=…` de la section `[Data Source]` d'un fichier `.source` d'EDS.
@@ -85,9 +78,9 @@ pub(crate) fn goa_emails(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn my_emails() -> Vec<String> {
+fn my_emails(listed: &[Listed]) -> Vec<String> {
     let accounts = std::fs::read_to_string(config_dir().join("goa-1.0/accounts.conf")).map(|t| goa_emails(&t)).unwrap_or_default();
-    own_addresses(accounts, khairan_audio_common::env::var("EMAIL").as_deref(), &user_entries())
+    own_addresses(accounts, khairan_audio_common::env::var("EMAIL").as_deref(), &linux::addresses(listed))
 }
 
 fn eds_name(uid: &str) -> Option<String> {
@@ -168,84 +161,25 @@ fn url_agent() -> ureq::AgentBuilder {
 }
 
 static URLS: std::sync::LazyLock<UrlCache> =
-    std::sync::LazyLock::new(|| UrlCache::new(Box::new(|url| calendar::fetch_url(&url_agent().build(), url)), Box::new(Instant::now)));
+    std::sync::LazyLock::new(|| UrlCache::apart(Box::new(|url| calendar::fetch_url(&url_agent().build(), url)), Box::new(Instant::now)));
 
-/// Where a `calendars.txt` entry is read from.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum EntrySource {
-    /// Address fetched over HTTPS.
-    Url(String),
-    /// Local `.ics` file.
-    File(PathBuf),
-    /// Plain `http://` address, refused: its secret and the agenda would travel unencrypted.
-    /// Only the host is kept, the rest of the address may be the secret.
-    Insecure { host: String },
-}
-
-/// `rest` when `entry` starts with `scheme` (any letter case).
-fn strip_scheme<'a>(entry: &'a str, scheme: &str) -> Option<&'a str> {
-    let head = entry.get(..scheme.len())?;
-    head.eq_ignore_ascii_case(scheme).then(|| &entry[scheme.len()..])
-}
-
-/// Host of an address without its scheme (no user info, path, query or fragment).
-fn host_of(rest: &str) -> String {
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    authority.rsplit('@').next().unwrap_or_default().to_string()
-}
-
-/// Pure decision (tested): `https://` is fetched as is, `webcal://` over HTTPS, `http://` is
-/// refused, anything else is a file path (`~/` = the home folder).
-pub(crate) fn entry_source(entry: &str, home: &Path) -> EntrySource {
-    if let Some(rest) = strip_scheme(entry, "https://") {
-        EntrySource::Url(format!("https://{rest}"))
-    } else if let Some(rest) = strip_scheme(entry, "webcal://") {
-        EntrySource::Url(format!("https://{rest}"))
-    } else if let Some(rest) = strip_scheme(entry, "http://") {
-        EntrySource::Insecure { host: host_of(rest) }
-    } else {
-        EntrySource::File(entry.strip_prefix("~/").map(|r| home.join(r)).unwrap_or_else(|| PathBuf::from(entry)))
-    }
-}
+static FILES: std::sync::LazyLock<FilesApart> = std::sync::LazyLock::new(FilesApart::default);
 
 /// Warns about refused `http://` entries at most once an hour per host (the calendar is read
 /// on every planning refresh).
-fn warn_insecure(host: &str) {
+fn warn_insecure(listed: &[Listed]) {
     static WARNED: std::sync::LazyLock<khairan_audio_common::log::RateLimiter> =
         std::sync::LazyLock::new(|| khairan_audio_common::log::RateLimiter::new(3600));
-    if WARNED.allow(host) {
-        khairan_audio_common::log::warn(&format!(
-            "calendar: ignoring the http:// address for host {host} in calendars.txt: secret calendar addresses are only fetched over https:// (replace http:// with https://)"
-        ));
+    for host in listed.iter().filter(|l| l.entry == Err(Refusal::Insecure)).filter_map(|l| l.label.as_deref()) {
+        if WARNED.allow(host) {
+            khairan_audio_common::log::warn(&format!(
+                "calendar: ignoring the http:// address for host {host} in calendars.txt: secret calendar addresses are only fetched over https:// (replace http:// with https://)"
+            ));
+        }
     }
 }
 
-fn user_sources() -> Vec<Source> {
-    let home = home();
-    let entries: Vec<EntrySource> = user_entries().iter().map(|e| entry_source(e, &home)).collect();
-    let urls: Vec<String> = entries.iter().filter_map(|e| if let EntrySource::Url(u) = e { Some(u.clone()) } else { None }).collect();
-    let mut fetched = URLS.texts(&urls, URL_WAIT).into_iter();
-    entries
-        .into_iter()
-        .filter_map(|e| {
-            let text = match e {
-                EntrySource::Url(_) => fetched.next().flatten()?,
-                EntrySource::File(p) => read_source_file(&p, MAX_SOURCE_BYTES, "a .ics file of calendars.txt")?,
-                EntrySource::Insecure { host } => {
-                    warn_insecure(&host);
-                    return None;
-                }
-            };
-            Some(Source { name: calname(&text), text })
-        })
-        .collect()
-}
-
-fn sources_available() -> bool {
-    let home = home();
-    if user_entries().iter().any(|e| !matches!(entry_source(e, &home), EntrySource::Insecure { .. })) {
-        return true;
-    }
+fn eds_available() -> bool {
     [(cache_dir().join("evolution/calendar"), "cache.db"), (data_dir().join("evolution/calendar"), "calendar.ics")]
         .iter()
         .any(|(base, f)| std::fs::read_dir(base).map(|rd| rd.flatten().any(|e| e.path().join(f).is_file())).unwrap_or(false))
@@ -253,17 +187,18 @@ fn sources_available() -> bool {
 
 /// `granted` dès qu'une source de calendrier existe (pas d'autorisation à accorder sous Linux).
 pub(crate) fn status() -> PermissionValue {
-    if sources_available() { PermissionValue::Granted } else { PermissionValue::Unknown }
+    let some = linux::listed(&app_dir()).iter().any(|l| l.entry.is_ok()) || eds_available();
+    if some { PermissionValue::Granted } else { PermissionValue::Unknown }
 }
 
-/// Événements entre `from` et `to` (hors journées entières), triés par début.
-pub(crate) fn events(from: &ZonedDateTime, to: &ZonedDateTime) -> Vec<CalendarEvent> {
-    let mut occ = vec![];
-    for s in eds_sources().into_iter().chain(user_sources()) {
-        let comps = ical::vevents(&s.text);
-        occ.extend(ical::expand(&comps, from, to).into_iter().map(|o| (s.name.clone(), o)));
-    }
-    to_events(occ, &my_emails())
+/// Événements entre `from` et `to` (hors journées entières), triés par début, and what became of each calendar of the lists.
+pub(crate) fn read(from: &ZonedDateTime, to: &ZonedDateTime) -> (Vec<CalendarEvent>, Vec<CalendarSourceStatus>) {
+    let listed = linux::listed(&app_dir());
+    warn_insecure(&listed);
+    let me = my_emails(&listed);
+    let (added, statuses) = linux::read(listed, &home(), &URLS, &FILES, URL_WAIT);
+    let sources: Vec<Source> = eds_sources().into_iter().chain(added).collect();
+    (calendar::events(&sources, from, to, &me), statuses)
 }
 
 #[cfg(test)]
@@ -280,29 +215,6 @@ mod tests {
             goa_emails("[Account account_1]\nProvider=google\nIdentity=Moi@Exemple.fr\nPresentationIdentity=moi@exemple.fr\n"),
             vec!["moi@exemple.fr", "moi@exemple.fr"]
         );
-    }
-
-    #[test]
-    fn calendar_addresses_are_only_fetched_over_https() {
-        let home = Path::new("/home/someone");
-        let url = |u: &str| EntrySource::Url(u.into());
-        assert_eq!(
-            entry_source("https://calendar.example.org/private-1a2b3c/basic.ics", home),
-            url("https://calendar.example.org/private-1a2b3c/basic.ics")
-        );
-        assert_eq!(entry_source("webcal://calendar.example.org/team.ics", home), url("https://calendar.example.org/team.ics"));
-        assert_eq!(entry_source("WEBCAL://calendar.example.org/team.ics", home), url("https://calendar.example.org/team.ics"));
-        // Plain http is refused, and only the host is kept (never the secret path or user info).
-        assert_eq!(
-            entry_source("http://calendar.example.org/private-1a2b3c/basic.ics", home),
-            EntrySource::Insecure { host: "calendar.example.org".into() }
-        );
-        assert_eq!(
-            entry_source("HTTP://user:s3cret@calendar.example.org:8080?token=abc", home),
-            EntrySource::Insecure { host: "calendar.example.org:8080".into() }
-        );
-        assert_eq!(entry_source("~/agendas/team.ics", home), EntrySource::File("/home/someone/agendas/team.ics".into()));
-        assert_eq!(entry_source("/srv/agendas/team.ics", home), EntrySource::File("/srv/agendas/team.ics".into()));
     }
 
     /// ureq checks `https_only` on each hop, redirects included: refusing a plain request is what

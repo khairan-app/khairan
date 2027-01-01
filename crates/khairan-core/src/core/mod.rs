@@ -196,7 +196,7 @@ pub(crate) struct Inner {
     pub update: Mutex<crate::updates::UpdateStatus>,
     /// Derniers événements du calendrier reçus du sidecar.
     pub calendar_cache: Mutex<Vec<crate::planning::CalendarEvent>>,
-    /// What the sidecar said of each calendar of `calendars.txt` with its last events (`calendar_sources`).
+    /// What the sidecar said of each calendar of the lists with its last events (`calendar_sources`).
     pub(crate) calendar_statuses: Mutex<Vec<khairan_protocol::CalendarSourceStatus>>,
     /// How many times calendars were taken out of the list: an answer asked for before is not kept (`live::calendar`).
     pub(crate) calendar_list_changes: AtomicU64,
@@ -912,9 +912,8 @@ impl Core {
         let suggestions = self.inner.db.delete_runtime(projects::DISMISSED_KEY);
         let files = erase_backups_and_logs();
         let voices = self.inner.erase_voices();
-        let calendars = crate::calendar_sources::erase(std::env::consts::OS)
+        let calendars = crate::calendar_sources::erase(&self.inner)
             .map_err(|stays| stays.context("impossible d'effacer la liste des calendriers ({})"));
-        crate::calendar_sources::forget_events(&self.inner);
         let _ = crate::paths::ensure_dirs();
         // Deleted rows stay in the free pages of the database file until they are rewritten.
         let vacuum = self.inner.db.vacuum();

@@ -622,6 +622,7 @@
   ],
   "CalendarSource": [
     {
+      "by_hand": false,
       "id": "0f3a9c1e5b7d2a46",
       "kind": "address",
       "label": "calendar.example.org",
@@ -629,6 +630,7 @@
       "state": "ok"
     },
     {
+      "by_hand": true,
       "id": "0f3a9c1e5b7d2a46",
       "kind": "refused",
       "label": null,

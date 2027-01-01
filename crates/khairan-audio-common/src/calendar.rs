@@ -7,12 +7,13 @@
 //! again 1, 5, then 15 minutes later.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use khairan_protocol::{CalendarAttendee, CalendarEvent, iso8601};
+use khairan_protocol::calendar_list::{Entry, Refusal};
+use khairan_protocol::{CalendarAttendee, CalendarEvent, CalendarSourceStatus, iso8601};
 
 use crate::ical;
 
@@ -35,8 +36,52 @@ pub fn read_bounded_text(reader: impl Read, max: u64) -> Result<String, &'static
 /// The text of the file at `path`, read as [`read_bounded_text`] does; `None` when there is none.
 /// Any other failure is logged at most once an hour per `what` and per reason, without the path.
 pub fn read_source_file(path: &Path, max: u64, what: &str) -> Option<String> {
-    let file = std::fs::File::open(path).ok()?;
-    read_bounded_text(file, max).map_err(|why| warn_source(what, why, max)).ok()
+    // Looked at before it is opened: merely opening a named pipe waits for whoever writes in it, and a device may act.
+    let found = std::fs::metadata(path).ok()?;
+    let read = if !found.is_file() {
+        Err("not a file")
+    } else if found.len() > max {
+        Err("too large")
+    } else {
+        read_bounded_text(std::fs::File::open(path).ok()?, max)
+    };
+    read.map_err(|why| warn_source(what, why, max)).ok()
+}
+
+/// Reads files apart, so that one on a disk that no longer answers (a share whose server is gone) holds neither the other
+/// calendars nor the request. It is not read twice at once: the thread that waits for it is the only one.
+#[derive(Default)]
+pub struct FilesApart(std::sync::Arc<Mutex<std::collections::HashSet<PathBuf>>>);
+
+/// Never its paths.
+impl std::fmt::Debug for FilesApart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FilesApart")
+    }
+}
+
+impl FilesApart {
+    /// What `read` gives of `path`, `None` when it has not by `deadline`.
+    pub fn read(&self, path: &Path, deadline: Instant, read: fn(&Path) -> Option<String>) -> Option<String> {
+        let held = || self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !held().insert(path.to_path_buf()) {
+            warn_source("a .ics file of calendars.txt", "its disk does not answer", 0);
+            return None;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (under_way, file) = (std::sync::Arc::clone(&self.0), path.to_path_buf());
+        let spawned = std::thread::Builder::new().name("steno.calendar-file".into()).spawn(move || {
+            let text = read(&file);
+            under_way.lock().unwrap_or_else(|e| e.into_inner()).remove(&file);
+            let _ = tx.send(text);
+        });
+        if spawned.is_err() {
+            held().remove(path);
+            return None;
+        }
+        let answer = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        answer.map_err(|_late| warn_source("a .ics file of calendars.txt", "its disk does not answer", 0)).ok().flatten()
+    }
 }
 
 /// Notes in the log that a calendar source is left out, at most once an hour per source kind and
@@ -187,23 +232,19 @@ struct UrlCacheInner {
     changed: std::sync::Condvar,
     fetch: Box<FetchFn>,
     clock: Box<ClockFn>,
-    /// Each address in a thread of its own.
-    apart: bool,
     /// Fetches started so far.
     started: AtomicU64,
 }
 
 impl UrlCacheInner {
-    fn fetch_in_turn(&self, urls: Vec<(String, u64)>) {
-        for (url, generation) in urls {
-            let text = (self.fetch)(&url);
-            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-            // Gone when the address was taken out of the list meanwhile.
-            if let Some(entry) = entries.get_mut(&url).filter(|e| e.generation == generation) {
-                entry.finish(text, (self.clock)());
-            }
-            self.changed.notify_all();
+    fn fetch_one(&self, url: &str, generation: u64) {
+        let text = (self.fetch)(url);
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        // Gone when the address was taken out of the list meanwhile.
+        if let Some(entry) = entries.get_mut(url).filter(|e| e.generation == generation) {
+            entry.finish(text, (self.clock)());
         }
+        self.changed.notify_all();
     }
 }
 
@@ -221,8 +262,9 @@ pub struct Fetched {
 }
 
 /// The `.ics` addresses of `calendars.txt`: answered from the last copy of each, fetched again in
-/// the background (one address after the other, or each apart: [`UrlCache::apart`]) when stale (10 min) and not in a failure's
-/// backoff. An unreachable address never holds a calendar request longer than [`URL_WAIT`].
+/// the background when stale (10 min) and not in a failure's backoff, each apart, so that a slow one holds no other (at most one
+/// fetch of each, and the list is bounded). An unreachable address never holds a calendar request longer than [`URL_WAIT`]. One
+/// that a later request no longer names is forgotten with its copy.
 pub struct UrlCache(std::sync::Arc<UrlCacheInner>);
 
 /// Never its addresses: they are secrets.
@@ -233,19 +275,14 @@ impl std::fmt::Debug for UrlCache {
 }
 
 impl UrlCache {
+    /// With a fetch that does not tell why it has no text.
     pub fn new(fetch: Box<TextFetchFn>, clock: Box<ClockFn>) -> UrlCache {
-        UrlCache::with(Box::new(move |url| fetch(url).into()), clock, false)
+        UrlCache::apart(Box::new(move |url| fetch(url).into()), clock)
     }
 
-    /// Each address is fetched apart, so that a slow one holds no other (at most one fetch of each, and the list is bounded).
-    /// An address that a later request no longer names is forgotten with its copy.
     pub fn apart(fetch: Box<FetchFn>, clock: Box<ClockFn>) -> UrlCache {
-        UrlCache::with(fetch, clock, true)
-    }
-
-    fn with(fetch: Box<FetchFn>, clock: Box<ClockFn>, apart: bool) -> UrlCache {
         let changed = std::sync::Condvar::new();
-        UrlCache(std::sync::Arc::new(UrlCacheInner { entries: Mutex::default(), changed, fetch, clock, apart, started: AtomicU64::new(0) }))
+        UrlCache(std::sync::Arc::new(UrlCacheInner { entries: Mutex::default(), changed, fetch, clock, started: AtomicU64::new(0) }))
     }
 
     /// The last copy of each of `urls` (`None` when never fetched), after starting the fetches that
@@ -259,9 +296,7 @@ impl UrlCache {
         let inner = &self.0;
         let mut entries = inner.entries.lock().unwrap_or_else(|e| e.into_inner());
         let now = (inner.clock)();
-        if inner.apart {
-            entries.retain(|url, _| urls.contains(url));
-        }
+        entries.retain(|url, _| urls.contains(url));
         let mut due = vec![];
         for url in urls {
             let entry = entries.entry(url.clone()).or_default();
@@ -271,24 +306,15 @@ impl UrlCache {
                 due.push((url.clone(), entry.generation));
             }
         }
-        let turns: Vec<Vec<(String, u64)>> = if inner.apart {
-            due.into_iter().map(|one| vec![one]).collect()
-        } else if due.is_empty() {
-            vec![]
-        } else {
-            vec![due]
-        };
-        for turn in turns {
+        for (url, generation) in due {
             let worker = std::sync::Arc::clone(inner);
-            let queue = turn.clone();
-            let spawned = std::thread::Builder::new().name("steno.calendar".into()).spawn(move || worker.fetch_in_turn(queue));
-            if spawned.is_err() {
-                // No thread: the addresses stay as they were, tried again at the next request.
-                for (url, _) in &turn {
-                    if let Some(e) = entries.get_mut(url) {
-                        e.in_flight = false;
-                    }
-                }
+            let asked = url.clone();
+            let spawned = std::thread::Builder::new().name("steno.calendar".into()).spawn(move || worker.fetch_one(&asked, generation));
+            // No thread: the address stays as it was, tried again at the next request.
+            if spawned.is_err()
+                && let Some(e) = entries.get_mut(&url)
+            {
+                e.in_flight = false;
             }
         }
         let deadline = Instant::now() + wait;
@@ -307,15 +333,7 @@ impl UrlCache {
 
 /// One fetch of an address with `agent` (run in the background by [`UrlCache`]).
 #[cfg(feature = "web")]
-pub fn fetch_url(agent: &ureq::Agent, url: &str) -> Option<String> {
-    match fetch_answer(agent, url) {
-        Fetch::Text(text) => Some(text),
-        Fetch::Unusable | Fetch::Failed => None,
-    }
-}
-
-#[cfg(feature = "web")]
-fn fetch_answer(agent: &ureq::Agent, url: &str) -> Fetch {
+pub fn fetch_url(agent: &ureq::Agent, url: &str) -> Fetch {
     let response = agent.get(url).call().map_err(|e| {
         if e.kind() == ureq::ErrorKind::InsecureRequestHttpsOnly {
             crate::log::warn("calendar: a .ics address of calendars.txt redirects to http://, refused");
@@ -335,11 +353,124 @@ pub fn fetch_through_system_proxy(url: &str) -> Fetch {
     let place = khairan_protocol::calendar_list::host(url).and_then(|host| khairan_protocol::proxy::for_url(&format!("https://{host}/")));
     let agent = crate::web::https_agent(place.and_then(|p| crate::web::proxy_at(&p)));
     match agent {
-        Ok(agent) => fetch_answer(&agent.timeout(URL_TIMEOUT).build(), url),
+        Ok(agent) => fetch_url(&agent.timeout(URL_TIMEOUT).build(), url),
         Err(e) => {
             crate::log::warn(&format!("calendar: no HTTPS client: {e}"));
             Fetch::Failed
         }
+    }
+}
+
+/// Every calendar of `entries` (named by their ids) as it could be read, and what became of each: a state and a name, never an
+/// address nor a path. Addresses are waited for at most `wait`; `open` reads a file (refused when it is not of this computer).
+pub fn read(
+    entries: Vec<(String, Result<Entry, Refusal>)>,
+    urls: &UrlCache,
+    wait: Duration,
+    open: impl Fn(&str) -> Result<Option<String>, Refusal>,
+) -> (Vec<Source>, Vec<CalendarSourceStatus>) {
+    let addresses: Vec<String> =
+        entries.iter().filter_map(|(_, e)| if let Ok(Entry::Address(a)) = e { Some(a.clone()) } else { None }).collect();
+    let mut fetched = urls.snapshot(&addresses, wait).into_iter();
+    let (mut sources, mut statuses) = (vec![], vec![]);
+    for (id, entry) in entries {
+        let (text, state) = match entry {
+            Ok(Entry::Address(_)) => {
+                let Fetched { text, failed, unusable, pending } = fetched.next().unwrap_or_default();
+                let state = match &text {
+                    // Being tried again: not yet a failure, whatever the last try said.
+                    _ if (failed || unusable) && pending => "pending",
+                    _ if failed => "unreachable",
+                    // It answers: too large, or not UTF-8.
+                    _ if unusable => "unreadable",
+                    Some(t) if is_calendar(t) => "ok",
+                    Some(_) => "unreadable",
+                    None if pending => "pending",
+                    None => "unreachable",
+                };
+                (text, state)
+            }
+            Ok(Entry::File(written)) => match open(&written) {
+                Ok(Some(text)) if is_calendar(&text) => (Some(text), "ok"),
+                Ok(_) => (None, "unreadable"),
+                Err(_) => (None, refused()),
+            },
+            Err(_) => (None, refused()),
+        };
+        let text = text.filter(|t| is_calendar(t));
+        let name = text.as_deref().and_then(calname);
+        statuses.push(CalendarSourceStatus { id, name: name.clone(), state: state.to_owned() });
+        sources.extend(text.map(|text| Source { name, text }));
+    }
+    (sources, statuses)
+}
+
+/// Says once an hour that an entry is refused (never which text it holds).
+fn refused() -> &'static str {
+    warn_source("an entry of calendars.txt", "refused: not an https address or a file of this computer", 0);
+    "refused"
+}
+
+/// A page that asks to sign in, or any other file, is no calendar.
+fn is_calendar(text: &str) -> bool {
+    // As the parser reads it: whole lines, in any case.
+    ical::unfold(text).iter().any(|l| l.eq_ignore_ascii_case("BEGIN:VCALENDAR") || l.eq_ignore_ascii_case("BEGIN:VEVENT"))
+}
+
+/// The events of `sources` between `from` and `to`; `me` holds the user's addresses.
+pub fn events(sources: &[Source], from: &jiff::ZonedDateTime, to: &jiff::ZonedDateTime, me: &[String]) -> Vec<CalendarEvent> {
+    let mut occurrences = vec![];
+    for s in sources {
+        let components = ical::vevents(&s.text);
+        occurrences.extend(ical::expand(&components, from, to).into_iter().map(|o| (s.name.clone(), o)));
+    }
+    to_events(occurrences, me)
+}
+
+/// The calendars of a Linux computer that Khairan reads besides GNOME's: the user's own list, then that of Settings.
+pub mod linux {
+    use khairan_protocol::calendar_list::{self, ADDED_FILE, LIST_FILE, Listed};
+
+    use super::*;
+
+    /// Longest wait for the files of one request, past that of the addresses: the core gives 10 s in all.
+    const FILES_WAIT: Duration = Duration::from_secs(3);
+
+    /// What both lists of the data folder `folder` hold.
+    pub fn listed(folder: &Path) -> Vec<Listed> {
+        let list = |name| read_source_file(&folder.join(name), MAX_LIST_BYTES, name).unwrap_or_default();
+        let (by_hand, added) = (list(LIST_FILE), list(ADDED_FILE));
+        if [&by_hand, &added].into_iter().map(|l| calendar_list::entries(l).count()).sum::<usize>() > MAX_LIST_ENTRIES {
+            warn_source("calendars.txt entries", "beyond the first 100", 0);
+        }
+        calendar_list::of_linux(&by_hand, &added)
+    }
+
+    /// The addresses of `listed`, for [`own_addresses`].
+    pub fn addresses(listed: &[Listed]) -> Vec<String> {
+        listed.iter().filter_map(|l| if let Ok(Entry::Address(a)) = &l.entry { Some(a.clone()) } else { None }).collect()
+    }
+
+    /// The path of a file entry: `~/` is the user's folder.
+    fn whole_path(written: &str, home: &Path) -> PathBuf {
+        written.strip_prefix("~/").map_or_else(|| PathBuf::from(written), |rest| home.join(rest))
+    }
+
+    /// Every calendar of `listed` as it could be read, and what became of each.
+    pub fn read(
+        listed: Vec<Listed>,
+        home: &Path,
+        urls: &UrlCache,
+        files: &FilesApart,
+        wait: Duration,
+    ) -> (Vec<Source>, Vec<CalendarSourceStatus>) {
+        let entries = listed.into_iter().map(|l| (l.id, l.entry)).collect();
+        // Counted from the first file: the addresses are waited for before.
+        let deadline = std::cell::OnceCell::new();
+        super::read(entries, urls, wait, |written| {
+            let text = |path: &Path| read_source_file(path, MAX_SOURCE_BYTES, "a .ics file of calendars.txt");
+            Ok(files.read(&whole_path(written, home), *deadline.get_or_init(|| Instant::now() + FILES_WAIT), text))
+        })
     }
 }
 
@@ -401,6 +532,111 @@ pub fn to_events(mut occ: Vec<(Option<String>, ical::Occurrence)>, me: &[String]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ics(name: &str, uid: &str) -> String {
+        format!(
+            "BEGIN:VCALENDAR\r\nX-WR-CALNAME:{name}\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:Point {uid}\r\nDTSTART:20261201T090000Z\r\n\
+             DTEND:20261201T093000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    }
+
+    /// The meetings of the two lists of a Linux computer, on 1 December 2026, and the state of each calendar.
+    fn on_linux(folder: &Path, urls: &UrlCache, files: &FilesApart) -> (Vec<String>, Vec<CalendarSourceStatus>) {
+        let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC);
+        let (sources, statuses) = linux::read(linux::listed(folder), &folder.join("home"), urls, files, Duration::from_secs(5));
+        let found = events(&sources, &at("2026-12-01T00:00:00Z"), &at("2026-12-02T00:00:00Z"), &[]);
+        (found.into_iter().map(|e| e.title).collect(), statuses)
+    }
+
+    #[test]
+    fn linux_reads_the_list_of_a_hand_and_that_of_settings_and_says_the_state_of_each_calendar() {
+        const SECRET: &str = "private-7f3a9c1e5b";
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("home/agendas")).unwrap();
+        std::fs::write(d.path().join("home/agendas/work.ics"), ics("Travail", "file")).unwrap();
+        std::fs::write(d.path().join("added.ics"), ics("Chorale", "added")).unwrap();
+        let by_hand = format!(
+            "# mes agendas\n~/agendas/work.ics\nhttps://camille:{SECRET}@calendar.example.org/team.ics\nhttp://calendar.example.org/{SECRET}\n"
+        );
+        std::fs::write(d.path().join("calendars.txt"), &by_hand).unwrap();
+        let fetched = std::sync::Arc::new(Mutex::new(vec![]));
+        let seen = std::sync::Arc::clone(&fetched);
+        let fetch = move |url: &str| {
+            seen.lock().unwrap().push(url.to_owned());
+            match url.rsplit('/').next() {
+                Some("team.ics") => Fetch::Text(ics("Équipe", "web")),
+                Some("login") => Fetch::Text("<html>Sign in</html>".into()),
+                _ => Fetch::Failed,
+            }
+        };
+        let urls = UrlCache::apart(Box::new(fetch), Box::new(Instant::now));
+        let files = FilesApart::default();
+        // By hand alone, as before Settings had calendars.
+        let (titles, statuses) = on_linux(d.path(), &urls, &files);
+        let states = |s: &[CalendarSourceStatus]| s.iter().map(|s| s.state.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            (titles, states(&statuses)),
+            (vec!["Point file".into(), "Point web".into()], vec!["ok".into(), "ok".into(), "refused".into()])
+        );
+
+        let down = format!("https://down.example.org/{SECRET}/basic.ics");
+        let added = format!("{}\nhttps://calendar.example.org/login\n{down}\n~/gone.ics\n", d.path().join("added.ics").display());
+        std::fs::write(d.path().join("calendars-added.txt"), added).unwrap();
+        let (titles, statuses) = on_linux(d.path(), &urls, &files);
+        assert_eq!(titles.len(), 3, "{titles:?}");
+        assert_eq!(states(&statuses), ["ok", "ok", "refused", "ok", "unreadable", "unreachable", "unreadable"]);
+        assert_eq!((statuses[3].name.as_deref(), &statuses[5].id), (Some("Chorale"), &khairan_protocol::calendar_list::entry_id(&down)));
+        assert!(!format!("{statuses:?}").contains(SECRET));
+        assert!(fetched.lock().unwrap().iter().all(|url| url.starts_with("https://")), "never in clear");
+        assert_eq!(std::fs::read_to_string(d.path().join("calendars.txt")).unwrap(), by_hand);
+    }
+
+    /// Only a file is opened: a pipe that nobody writes in would hold whoever opens it for good.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_a_device_a_folder_or_a_huge_file_is_unreadable_and_holds_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |name: &str| d.path().join(name);
+        assert!(std::process::Command::new("mkfifo").arg(at("pipe.ics")).status().unwrap().success());
+        std::os::unix::fs::symlink("/dev/zero", at("link.ics")).unwrap();
+        std::os::unix::fs::symlink(at("loop.ics"), at("loop.ics")).unwrap();
+        std::fs::create_dir(at("folder.ics")).unwrap();
+        // Takes no room on the disk, and is not read.
+        std::fs::File::create(at("huge.ics")).unwrap().set_len(1 << 40).unwrap();
+        std::fs::write(at("work.ics"), ics("Travail", "file")).unwrap();
+        let names = ["pipe.ics", "link.ics", "loop.ics", "folder.ics", "huge.ics", "work.ics"];
+        let list: String = names.iter().map(|n| format!("{}\n", at(n).display())).collect();
+        std::fs::write(at("calendars-added.txt"), format!("/dev/zero\n/dev/tty\n{list}")).unwrap();
+        let urls = UrlCache::new(Box::new(|_| None), Box::new(Instant::now));
+        let started = Instant::now();
+        let (titles, statuses) = on_linux(d.path(), &urls, &FilesApart::default());
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        assert_eq!(titles, ["Point file"]);
+        assert_eq!(statuses.iter().filter(|s| s.state == "unreadable").count(), 7, "{statuses:?}");
+        // Nor does a pipe in the place of a list.
+        std::fs::remove_file(at("calendars-added.txt")).unwrap();
+        std::fs::rename(at("pipe.ics"), at("calendars.txt")).unwrap();
+        assert!(linux::listed(d.path()).is_empty());
+    }
+
+    #[test]
+    fn a_file_on_a_disk_that_no_longer_answers_holds_neither_the_request_nor_the_others_and_is_read_by_one_thread() {
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn slow(path: &Path) -> Option<String> {
+            if path.ends_with("stuck.ics") {
+                READS.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            Some("read".into())
+        }
+        let files = FilesApart::default();
+        let started = Instant::now();
+        let read = |name: &str| files.read(Path::new(name), Instant::now() + Duration::from_millis(100), slow);
+        assert_eq!((read("/srv/stuck.ics"), read("/srv/stuck.ics")), (None, None));
+        assert_eq!(read("/srv/team.ics").as_deref(), Some("read"));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(READS.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn a_calendar_is_named_as_it_names_itself() {
@@ -664,10 +900,10 @@ mod tests {
         let strict = ureq::AgentBuilder::new().try_proxy_from_env(false).https_only(true).build();
         // A network error, a redirect or a first request in clear, an answer that is not text, a refusal of the server.
         assert!(open.get(&closed).call().unwrap_err().to_string().contains(SECRET), "the client does print it");
-        assert_eq!(fetch_url(&open, &closed), None);
-        assert_eq!(fetch_url(&strict, &closed), None);
-        assert_eq!(fetch_url(&open, &server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n\xff\xfe")), None);
-        assert_eq!(fetch_url(&open, &server(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")), None);
+        assert_eq!(fetch_url(&open, &closed), Fetch::Failed);
+        assert_eq!(fetch_url(&strict, &closed), Fetch::Failed);
+        assert_eq!(fetch_url(&open, &server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n\xff\xfe")), Fetch::Unusable);
+        assert_eq!(fetch_url(&open, &server(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")), Fetch::Failed);
         let said = crate::log::SAID.lock().unwrap_or_else(|e| e.into_inner()).join("\n");
         assert!(said.contains("redirects to http://") && said.contains("injoignable"), "{said}");
         assert!(!said.contains(SECRET) && !said.contains("127.0.0.1"), "{said}");

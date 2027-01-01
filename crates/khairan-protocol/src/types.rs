@@ -106,7 +106,7 @@ pub struct CalendarEvent {
     pub series: Option<String>,
 }
 
-/// What became of one entry of `calendars.txt` (`calendar` event). It is named by
+/// What became of one calendar file or address of `calendars.txt`, or of `calendars-added.txt` on Linux (`calendar` event). It is named by
 /// [`calendar_list::entry_id`](crate::calendar_list::entry_id), never by its path or address.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct CalendarSourceStatus {

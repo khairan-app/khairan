@@ -8,6 +8,8 @@ use crate::core::CoreOptions;
 /// An address that is recognized wherever it ends up.
 const SECRET: &str = "private-7f3a9c1e5b";
 const ADDRESS: &str = "https://calendar.example.org/private-7f3a9c1e5b/basic.ics";
+/// The lists of each system, whichever runs the test.
+const SYSTEMS: [&str; 3] = ["linux", "windows", "macos"];
 
 fn core_on(device: DeviceKind) -> Core {
     crate::paths::ensure_dirs().unwrap();
@@ -64,12 +66,103 @@ async fn a_saved_address_is_in_its_list_and_nowhere_else() {
     // or agent request can.
     crate::maintenance::daily_backup(&core.inner).unwrap();
     core.db().vacuum().unwrap();
-    assert_eq!(holding_the_secret(&crate::paths::home()), ["calendars.txt"]);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(list_file()).unwrap().permissions().mode() & 0o777, 0o600);
+    let list = if cfg!(target_os = "linux") { "calendars-added.txt" } else { "calendars.txt" };
+    assert_eq!(holding_the_secret(&crate::paths::home()), [list]);
+}
+
+/// Readable by the user only as soon as it is there, and again after each writing, whatever its rights were; the list that a user
+/// of Linux writes by hand keeps its own.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_list_of_settings_is_the_user_s_alone_to_read_whatever_rights_it_had() {
+    use std::os::unix::fs::PermissionsExt;
+    let core = core_on(DeviceKind::Computer);
+    let rights = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let open_to_all = |path: &Path| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    for os in SYSTEMS {
+        let lists = Lists::of(os);
+        let list = lists.written();
+        // A copy left by an interrupted write, open to all, is the one written in.
+        let left = list.with_extension("txt.new");
+        std::fs::write(&left, "").unwrap();
+        open_to_all(&left);
+        let id = core.add_calendar_source_in(lists, ADDRESS).unwrap()[0].id.clone();
+        assert_eq!(rights(&list), 0o600, "{os}: as it is made");
+        open_to_all(&list);
+        core.add_calendar_source_in(lists, "https://calendar.example.org/team.ics").unwrap();
+        assert_eq!(rights(&list), 0o600, "{os}: after an addition");
+        open_to_all(&list);
+        core.remove_calendar_source_in(lists, &id).unwrap();
+        assert_eq!(rights(&list), 0o600, "{os}: after a removal");
+        erase_lists(lists).unwrap();
     }
+    std::fs::write(list_file(), format!("{ADDRESS}\n")).unwrap();
+    open_to_all(&list_file());
+    core.add_calendar_source_in(Lists::Apart, "https://calendar.example.org/team.ics").unwrap();
+    assert_eq!((rights(&list_file()), rights(&Lists::Apart.written())), (0o644, 0o600));
+}
+
+/// On Linux, Settings shows what the user wrote by hand and never changes it.
+#[tokio::test]
+async fn the_list_that_a_linux_user_wrote_is_shown_and_never_written() {
+    const LINUX: Lists = Lists::Apart;
+    let core = core_on(DeviceKind::Computer);
+    let by_hand = format!(
+        "\u{feff}# mine\r\n~/agendas/team.ics\n{ADDRESS}\nhttps://camille:{SECRET}@calendar.example.org/b.ics\n\
+         http://calendar.example.org/{SECRET}\ncalendar.example.org/{SECRET}\n"
+    );
+    std::fs::write(list_file(), &by_hand).unwrap();
+    let list = core.calendar_sources_in(LINUX).await.unwrap();
+    assert!(!serde_json::to_string(&list).unwrap().contains(SECRET), "{list:?}");
+    let seen: Vec<(&str, Option<&str>)> = list.iter().map(|s| (s.kind.as_str(), s.label.as_deref())).collect();
+    let host = Some("calendar.example.org");
+    assert_eq!(seen, [("file", Some("team.ics")), ("address", host), ("address", host), ("refused", host), ("file", None)]);
+    assert!(list.iter().all(|s| s.by_hand));
+
+    let refused = core.add_calendar_source_in(LINUX, &ADDRESS.replace("https", "webcal")).unwrap_err().to_string();
+    assert!(refused.contains("déjà dans la liste"), "{refused}");
+    for source in &list {
+        assert_eq!(core.remove_calendar_source_in(LINUX, &source.id).unwrap().len(), 5);
+    }
+    let added = core.add_calendar_source_in(LINUX, "/srv/agendas/choir.ics").unwrap();
+    assert_eq!((added.len(), added[5].by_hand, added[5].label.as_deref()), (6, false, Some("choir.ics")));
+    assert_eq!(core.remove_calendar_source_in(LINUX, &added[5].id).unwrap().len(), 5);
+    core.add_calendar_source_in(LINUX, "/srv/agendas/choir.ics").unwrap();
+    erase_lists(LINUX).unwrap();
+    assert_eq!(core.calendar_sources_in(LINUX).await.unwrap().len(), 5);
+    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), by_hand);
+
+    // One that cannot be read is said so, and keeps nothing of Settings from working.
+    std::fs::write(list_file(), b"\xff\xfe").unwrap();
+    let list = core.add_calendar_source_in(LINUX, ADDRESS).unwrap();
+    assert_eq!(list.iter().map(|s| (s.kind.as_str(), s.by_hand)).collect::<Vec<_>>(), [("list", true), ("address", false)]);
+    let list = core.calendar_sources_in(LINUX).await.unwrap();
+    assert_eq!((list[0].state.as_deref(), list[1].state.as_deref()), (Some("unreadable"), None));
+    core.remove_calendar_source_in(LINUX, &list[0].id).unwrap();
+    assert_eq!(std::fs::read(list_file()).unwrap(), b"\xff\xfe");
+}
+
+#[test]
+fn an_answer_names_a_removed_calendar_when_neither_list_of_linux_has_it() {
+    crate::paths::ensure_dirs().unwrap();
+    let said = |entry: &str| [CalendarSourceStatus { id: calendar_list::entry_id(entry), name: None, state: "ok".into() }];
+    std::fs::write(list_file(), "/srv/agendas/team.ics\n").unwrap();
+    std::fs::write(Lists::Apart.written(), format!("{ADDRESS}\n")).unwrap();
+    assert!(!names_a_calendar_removed_from(Lists::Apart, &said("/srv/agendas/team.ics")));
+    assert!(!names_a_calendar_removed_from(Lists::Apart, &said(ADDRESS)));
+    assert!(names_a_calendar_removed_from(Lists::Apart, &said("/srv/agendas/gone.ics")));
+    std::fs::write(list_file(), b"\xff").unwrap();
+    assert!(!names_a_calendar_removed_from(Lists::Apart, &said("/srv/agendas/gone.ics")), "unread, it tells nothing");
+}
+
+/// A pipe in the place of a list would hold whoever opens it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_pipe_in_the_place_of_a_list_holds_nothing() {
+    let core = core_on(DeviceKind::Computer);
+    assert!(std::process::Command::new("mkfifo").arg(list_file()).status().unwrap().success());
+    assert_eq!(core.calendar_sources_in(Lists::Apart).await.unwrap()[0].kind, "list");
+    assert!(core.add_calendar_source_in(Lists::One(PathStyle::Unix), ADDRESS).is_err());
 }
 
 #[tokio::test]
@@ -77,30 +170,35 @@ async fn removing_and_deleting_everything_forget_the_address() {
     let core = core_on(DeviceKind::Computer);
     // A path of this computer's kind: the other kind is listed as refused.
     let own = if cfg!(windows) { r"C:\agendas\team.ics" } else { "/srv/agendas/team.ics" };
-    std::fs::write(list_file(), format!("\u{feff}# mes agendas\n{own}\n")).unwrap();
+    let written = Lists::host().written();
+    std::fs::write(&written, format!("\u{feff}# mes agendas\n{own}\n")).unwrap();
     let list = core.add_calendar_source(ADDRESS).unwrap();
     assert_eq!(list.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["file", "address"]);
     assert_eq!(list[0].label.as_deref(), Some("team.ics"));
     assert_eq!(list[1].label.as_deref(), Some("calendar.example.org"));
     let left = core.remove_calendar_source(&list[1].id).unwrap();
     assert_eq!(left.len(), 1);
-    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), format!("# mes agendas\n{own}\n"));
+    assert_eq!(std::fs::read_to_string(&written).unwrap(), format!("# mes agendas\n{own}\n"));
     core.add_calendar_source(ADDRESS).unwrap();
+    core.inner.calendar_cache.lock().unwrap().push(crate::planning::CalendarEvent::default());
     core.delete_all_data().unwrap();
-    assert_eq!(list_file().exists(), cfg!(target_os = "linux"));
+    assert!(!written.exists() && core.inner.calendar_cache.lock().unwrap().is_empty());
+    assert!(holding_the_secret(&crate::paths::home()).is_empty());
 }
 
 /// "Delete everything" as each system does it, whichever runs the test.
 #[test]
 fn delete_everything_removes_the_calendars_of_settings_and_keeps_the_list_a_linux_user_wrote() {
     crate::paths::ensure_dirs().unwrap();
-    let left = list_file().with_extension("txt.new");
     for (os, kept) in [("linux", true), ("windows", false), ("macos", false)] {
-        for file in [list_file(), left.clone()] {
+        let lists = Lists::of(os);
+        let files = [list_file(), lists.written()];
+        for file in files.iter().flat_map(|f| [f.clone(), f.with_extension("txt.new")]) {
             std::fs::write(file, format!("# mine\n{ADDRESS}\n")).unwrap();
         }
-        erase(os).unwrap();
-        assert_eq!((list_file().exists(), left.exists()), (kept, false), "{os}");
+        erase_lists(lists).unwrap();
+        let left = holding_the_secret(&crate::paths::home());
+        assert_eq!(left, if kept { vec!["calendars.txt"] } else { vec![] }, "{os}");
     }
 }
 
@@ -138,7 +236,9 @@ fn a_write_that_fails_half_way_leaves_no_copy_of_the_addresses() {
 #[tokio::test]
 async fn a_refused_entry_is_explained_without_being_repeated() {
     let core = core_on(DeviceKind::Computer);
-    core.add_calendar_source(ADDRESS).unwrap();
+    for os in ["linux", "windows"] {
+        core.add_calendar_source_in(Lists::of(os), ADDRESS).unwrap();
+    }
     let refused = [
         format!("http://calendar.example.org/{SECRET}"),
         format!("ftp://calendar.example.org/{SECRET}"),
@@ -152,33 +252,39 @@ async fn a_refused_entry_is_explained_without_being_repeated() {
         String::new(),
     ];
     for source in &refused {
-        for style in [PathStyle::Windows, PathStyle::Unix] {
-            let error = core.add_calendar_source_as(source, style).unwrap_err().to_string();
+        for os in SYSTEMS {
+            let error = core.add_calendar_source_in(Lists::of(os), source).unwrap_err().to_string();
             assert!(!error.contains(SECRET) && !error.contains("server"), "{error}");
         }
     }
     // Refused entries written by hand are listed, to be removed, without what they hold.
-    std::fs::write(list_file(), refused.join("\n")).unwrap();
-    let shown = serde_json::to_string(&listed(&read_list().unwrap(), PathStyle::Windows, &[])).unwrap();
-    assert!(!shown.contains(SECRET), "{shown}");
+    let text = refused.join("\n");
+    for shown in [listed(Lists::of("windows"), Some(""), &text, &[]), listed(Lists::Apart, Some(&text), "", &[])] {
+        assert!(!shown.is_empty() && !serde_json::to_string(&shown).unwrap().contains(SECRET), "{shown:?}");
+    }
 }
 
 #[test]
 fn a_path_copied_from_the_file_explorer_is_accepted() {
-    let text = added("", " \"C:\\Users\\camille\\team.ics\" ", PathStyle::Windows).unwrap();
+    let text = added("", "", " \"C:\\Users\\camille\\team.ics\" ", PathStyle::Windows).unwrap();
     assert_eq!(text, "C:\\Users\\camille\\team.ics\n");
     let full: String = (0..MAX_LIST_ENTRIES).map(|i| format!("https://calendar.example.org/{i}.ics\n")).collect();
-    assert!(added(&full, ADDRESS, PathStyle::Windows).is_err());
+    assert!(added(&full, "", ADDRESS, PathStyle::Windows).is_err());
+    assert!(added("", &full, ADDRESS, PathStyle::Unix).is_err(), "what a hand wrote counts too");
 }
 
 #[tokio::test]
 async fn a_list_that_cannot_be_read_is_not_written_over() {
     let core = core_on(DeviceKind::Computer);
     let huge = "#".repeat(usize::try_from(MAX_LIST_BYTES).unwrap() + 1);
-    std::fs::write(list_file(), &huge).unwrap();
-    assert!(core.add_calendar_source(ADDRESS).is_err());
-    assert!(core.remove_calendar_source("0000000000000000").is_err());
-    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), huge);
+    for os in ["linux", "windows"] {
+        let lists = Lists::of(os);
+        std::fs::write(lists.written(), &huge).unwrap();
+        let error = core.add_calendar_source_in(lists, ADDRESS).unwrap_err().to_string();
+        assert!(error.contains(if os == "linux" { "calendars-added.txt" } else { "calendars.txt" }), "{error}");
+        assert!(core.remove_calendar_source_in(lists, "0000000000000000").is_err());
+        assert_eq!(std::fs::read_to_string(lists.written()).unwrap(), huge);
+    }
 }
 
 #[tokio::test]
@@ -192,7 +298,7 @@ async fn only_a_computer_manages_its_calendars() {
         let answer = call(&core, command, args).await;
         assert!(answer.contains("sur l’ordinateur") || answer.contains("sur l'ordinateur"), "{command}: {answer}");
     }
-    assert!(!list_file().exists());
+    assert!(!list_file().exists() && !Lists::host().written().exists());
 }
 
 #[tokio::test]
@@ -232,6 +338,6 @@ async fn removing_an_unknown_calendar_changes_nothing() {
 fn a_calendar_written_twice_is_listed_once_and_a_unix_name_keeps_its_backslash() {
     let text = "https://calendar.example.org/team.ics\nwebcal://calendar.example.org/team.ics\n/srv/agendas/team\\private.ics\n\
                 https://calendar.example.org/team.ics\n";
-    let list = listed(text, PathStyle::Unix, &[]);
+    let list = listed(Lists::One(PathStyle::Unix), Some(""), text, &[]);
     assert_eq!(list.iter().map(|s| s.label.as_deref().unwrap()).collect::<Vec<_>>(), ["calendar.example.org", r"team\private.ics"]);
 }

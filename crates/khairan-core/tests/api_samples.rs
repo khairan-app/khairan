@@ -1777,6 +1777,7 @@ fn calendar_source(full: bool) -> khairan_core::calendar_sources::CalendarSource
         label: full.then(|| "calendar.example.org".into()),
         name: full.then(|| "Équipe CYGNE".into()),
         state: full.then(|| "ok".into()),
+        by_hand: !full,
     }
 }
 
