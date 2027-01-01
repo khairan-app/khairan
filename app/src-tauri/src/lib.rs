@@ -3,7 +3,7 @@
 //!
 //! `unsafe` is denied (workspace lint), except in the few reviewed functions that call AppKit or Windows, each
 //! with its safety proof (`#[expect(unsafe_code)]`): `island::native`, `notify`, `app_icon`, `title_bar`, `alt_gr`, `page_ended`,
-//! `engine_memory`.
+//! `engine_memory`, `downloads_panel`.
 
 mod actions;
 #[cfg(windows)]
@@ -15,6 +15,8 @@ mod capture;
 mod commands;
 #[cfg(target_os = "macos")]
 mod correction;
+#[cfg(windows)]
+mod downloads_panel;
 #[cfg(any(windows, test))]
 mod engine_memory;
 mod file_stream;

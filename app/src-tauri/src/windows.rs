@@ -81,6 +81,7 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
             #[cfg(windows)]
             {
                 crate::page_ended::watch(&w);
+                crate::downloads_panel::close_once_left(&w);
                 // The engine starts with the first window. Later, this would take away the pages that another one goes back to.
                 if app.webview_windows().len() == 1 {
                     crate::engine_memory::forget_at_start(&w);

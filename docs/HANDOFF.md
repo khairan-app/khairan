@@ -303,7 +303,8 @@ loudspeakers, nothing the others said came back under « Moi ».
   On macOS and Linux nothing does it yet. WebView2 also remembers as a browser does (the addresses of the pages, the fields, the
   reports of its crashes): `windows::as_made` turns off what can be, and `engine_memory.rs` takes the rest away each time the engine
   starts and with "Delete everything", which also has it erase `localStorage`: what a page removes there stays in its file. The page
-  puts the choices of display back (`dataDeleted.ts`). The island is macOS only.
+  puts the choices of display back (`dataDeleted.ts`). The panel of downloads that WebView2 opens over the page once a PDF is saved
+  closes as soon as the page has the keyboard again (`downloads_panel.rs`). The island is macOS only.
 - **Interface** (#998): `platform.ts` detects Windows from the user agent (`Windows NT`, WebView2);
   screens branch on `isLinux` and `isWindows`, so a browser on another system (`other`) keeps the
   macOS texts. On Windows, Settings → "Micro et son" shows the microphone's privacy setting and the
