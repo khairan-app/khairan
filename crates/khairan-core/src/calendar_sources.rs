@@ -146,8 +146,7 @@ fn listed(lists: Lists, by_hand: Option<&str>, text: &str, statuses: &[CalendarS
     match lists {
         Lists::One(style) => {
             let mut seen = std::collections::HashSet::new();
-            calendar_list::entries(text)
-                .take(MAX_LIST_ENTRIES)
+            calendar_list::read_entries(text)
                 .map(|entry| (calendar_list::entry_id(entry), entry))
                 // Written twice by hand: one calendar, removed with all its lines.
                 .filter(|(id, _)| seen.insert(id.clone()))
@@ -191,7 +190,8 @@ fn added(text: &str, by_hand: &str, source: &str, style: PathStyle) -> Result<St
         bail!(refusal(why));
     }
     let id = calendar_list::entry_id(source);
-    if calendar_list::entries(text).chain(calendar_list::entries(by_hand)).any(|e| calendar_list::entry_id(e) == id) {
+    // A line of the user's own list that is not read, past the first ones, takes nothing from Settings.
+    if calendar_list::entries(text).chain(calendar_list::read_entries(by_hand)).any(|e| calendar_list::entry_id(e) == id) {
         bail!("ce calendrier est déjà dans la liste");
     }
     let mut out = text.to_owned();
@@ -211,7 +211,7 @@ fn removed(text: &str, id: &str) -> String {
     text.split_inclusive('\n').filter(|line| calendar_list::entries(line).next().is_none_or(|e| calendar_list::entry_id(e) != id)).collect()
 }
 
-/// Whether `said` names a calendar that no list holds any longer: the answer was read before it was taken out. Not when a list
+/// Whether `said` names a calendar that is no longer read from any list: the answer was read before it was taken out. Not when a list
 /// cannot be read.
 pub(crate) fn names_a_removed_calendar(said: &[CalendarSourceStatus]) -> bool {
     names_a_calendar_removed_from(Lists::host(), said)
@@ -223,7 +223,7 @@ fn names_a_calendar_removed_from(lists: Lists, said: &[CalendarSourceStatus]) ->
     }
     let (Ok(text), Some(by_hand)) = (read_list(&lists.written()), lists.by_hand()) else { return false };
     let held: std::collections::HashSet<String> =
-        calendar_list::entries(&text).chain(calendar_list::entries(&by_hand)).map(calendar_list::entry_id).collect();
+        calendar_list::read_entries(&text).chain(calendar_list::read_entries(&by_hand)).map(calendar_list::entry_id).collect();
     said.iter().any(|s| !held.contains(&s.id))
 }
 

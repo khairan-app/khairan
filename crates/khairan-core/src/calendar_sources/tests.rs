@@ -290,6 +290,29 @@ fn a_path_copied_from_the_file_explorer_is_accepted() {
     assert!(added("", &full, ADDRESS, PathStyle::Unix).is_ok(), "what a hand wrote takes no place of those of Settings");
 }
 
+/// The lines past those that are read count for nothing.
+#[test]
+fn a_line_that_is_not_read_keeps_no_calendar_from_being_added_and_holds_none() {
+    let at = |i: usize| format!("https://calendar.example.org/{i}.ics");
+    let by_hand: String = (1..=MAX_LIST_ENTRIES + 1).map(|i| format!("{}\n", at(i))).collect();
+    let last_read = added("", &by_hand, &at(MAX_LIST_ENTRIES), PathStyle::Unix).unwrap_err().to_string();
+    assert!(last_read.contains("déjà dans la liste"), "{last_read}");
+    let first_unread = at(MAX_LIST_ENTRIES + 1);
+    assert_eq!(added("", &by_hand, &first_unread, PathStyle::Unix).unwrap(), format!("{first_unread}\n"));
+
+    // Taken out of Settings, it is no longer read: an answer that names it came before.
+    crate::paths::ensure_dirs().unwrap();
+    std::fs::write(list_file(), &by_hand).unwrap();
+    let named = |source: &str| {
+        let said = CalendarSourceStatus { id: calendar_list::entry_id(source), name: None, state: "ok".into() };
+        names_a_calendar_removed_from(Lists::Apart, &[said])
+    };
+    std::fs::write(Lists::Apart.written(), format!("{first_unread}\n")).unwrap();
+    assert!(!named(&first_unread) && !named(&at(MAX_LIST_ENTRIES)));
+    std::fs::write(Lists::Apart.written(), "").unwrap();
+    assert!(named(&first_unread) && !named(&at(MAX_LIST_ENTRIES)));
+}
+
 /// As many lines as a list may hold, written by hand after a calendar was added in Settings.
 #[tokio::test]
 async fn a_calendar_added_in_settings_is_shown_and_removed_whatever_a_hand_wrote_since() {

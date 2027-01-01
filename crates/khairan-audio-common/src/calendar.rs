@@ -58,7 +58,8 @@ pub struct FilesApart(std::sync::Arc<Mutex<Readings>>);
 
 #[derive(Default)]
 struct Readings {
-    under_way: std::collections::HashSet<PathBuf>,
+    /// Whether what each reading gives is still wanted: not once its file has left the list, even if it is back since.
+    under_way: HashMap<PathBuf, bool>,
     /// What the last reading of a file gave, when no request was there to take it.
     late: HashMap<PathBuf, Option<String>>,
 }
@@ -79,7 +80,11 @@ impl FilesApart {
     /// too late, if any.
     pub fn read(&self, paths: Vec<PathBuf>, wait: Duration, read: fn(&Path) -> Option<String>) -> HashMap<PathBuf, String> {
         let paths: BTreeSet<PathBuf> = paths.into_iter().collect();
-        self.held().late.retain(|path, _| paths.contains(path));
+        {
+            let mut held = self.held();
+            held.late.retain(|path, _| paths.contains(path));
+            held.under_way.iter_mut().for_each(|(path, wanted)| *wanted &= paths.contains(path));
+        }
         // All of them before any is waited for: a slow file takes nothing from the time of the others.
         let started: Vec<_> = paths.into_iter().map(|path| (self.start(&path, read), path)).collect();
         let deadline = Instant::now() + wait;
@@ -106,17 +111,19 @@ impl FilesApart {
     fn start(&self, path: &Path, read: fn(&Path) -> Option<String>) -> Option<Receiver<()>> {
         {
             let mut held = self.held();
-            if held.under_way.len() >= MAX_LISTED || !held.under_way.insert(path.to_owned()) {
+            if held.under_way.len() >= MAX_LISTED || held.under_way.contains_key(path) {
                 return None;
             }
+            held.under_way.insert(path.to_owned(), true);
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let (readings, file) = (FilesApart(std::sync::Arc::clone(&self.0)), path.to_owned());
         let spawned = std::thread::Builder::new().name("steno.calendar-file".into()).spawn(move || {
             let text = read(&file);
             let mut held = readings.held();
-            held.under_way.remove(&file);
-            held.late.insert(file, text);
+            if held.under_way.remove(&file) == Some(true) {
+                held.late.insert(file, text);
+            }
             drop(held);
             let _ = tx.send(());
         });
@@ -770,6 +777,45 @@ mod tests {
         assert_eq!(ask(&[&path], 20), None);
         assert!(files.held().late.contains_key(&path));
         assert_eq!(ask(&[], 20), None);
+        assert!(files.held().late.is_empty());
+    }
+
+    #[test]
+    fn a_file_taken_out_of_the_list_while_it_is_read_leaves_nothing_for_when_it_is_back() {
+        static ANSWER: Mutex<&str> = Mutex::new("before");
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn slow(_: &Path) -> Option<String> {
+            READS.fetch_add(1, Ordering::SeqCst);
+            let answer = ANSWER.lock().unwrap().to_owned();
+            std::thread::sleep(Duration::from_millis(1000));
+            Some(answer)
+        }
+        let files = FilesApart::default();
+        let path = PathBuf::from("/srv/slow.ics");
+        let ask =
+            |paths: &[&PathBuf]| files.read(paths.iter().map(|p| (*p).clone()).collect(), Duration::from_millis(20), slow).remove(&path);
+        let reading_ends = || {
+            let started = Instant::now();
+            while !files.held().under_way.is_empty() && started.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        assert_eq!(ask(&[&path]), None);
+        *ANSWER.lock().unwrap() = "after";
+        assert_eq!(ask(&[]), None);
+        assert_eq!(files.held().under_way.len(), 1, "its thread still has its place");
+        // Back while that reading goes on: no second one, and the first counts for nothing.
+        assert_eq!(ask(&[&path]), None);
+        assert_eq!(READS.load(Ordering::SeqCst), 1);
+        reading_ends();
+        assert_eq!(ask(&[&path]), None, "what was read before it left");
+        reading_ends();
+        assert_eq!(ask(&[&path]).as_deref(), Some("after"));
+        reading_ends();
+        // The same when it is back once that reading has ended.
+        ask(&[&path]);
+        ask(&[]);
+        reading_ends();
         assert!(files.held().late.is_empty());
     }
 

@@ -34,6 +34,11 @@ pub fn entries(text: &str) -> impl Iterator<Item = &str> {
     text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
+/// Those of a list that are read: the first [`MAX_LIST_ENTRIES`].
+pub fn read_entries(text: &str) -> impl Iterator<Item = &str> {
+    entries(text).take(MAX_LIST_ENTRIES)
+}
+
 /// How the paths of a system are written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathStyle {
@@ -178,8 +183,8 @@ impl std::fmt::Debug for Listed {
 /// written twice is one calendar, and one that is in both lists is that of Settings.
 pub fn of_linux(by_hand: &str, added: &str) -> Vec<Listed> {
     let mut listed: Vec<Listed> = vec![];
-    let first = |list| entries(without_marks(list)).take(MAX_LIST_ENTRIES);
-    for (written, by_hand) in first(by_hand).map(|e| (e, true)).chain(first(added).map(|e| (e, false))) {
+    let lines = |list| read_entries(without_marks(list));
+    for (written, by_hand) in lines(by_hand).map(|e| (e, true)).chain(lines(added).map(|e| (e, false))) {
         let id = entry_id(written);
         if let Some(known) = listed.iter_mut().find(|l| l.id == id) {
             known.by_hand &= by_hand;
@@ -230,7 +235,8 @@ fn sure_host(entry: &str) -> Option<&str> {
         return None;
     }
     let (before, after) = rest.split_at(authority(rest).len());
-    let doubt = before.matches('@').count() > 1 || after.contains('@') || (port.is_some() && after.contains("%40"));
+    let doubt =
+        before.matches('@').count() > 1 || after.contains('@') || ((port.is_some() || before.contains('@')) && after.contains("%40"));
     (!doubt || SITES_WITH_AT.iter().any(|known| name.eq_ignore_ascii_case(known))).then_some(name)
 }
 
@@ -630,6 +636,7 @@ mod tests {
             "camille:1234%2Fs3cret%40calendar.example.org/a.ics",
             "camille:1234/s3cret%40calendar.example.org/a.ics",
             "camille%00@1234%40calendar.example.org/a.ics",
+            "camille:s3cret@1234/x%40calendar.example.org/a.ics",
             // Blanks and control characters.
             "camille:1234 s3cret@calendar.example.org/a.ics",
             "camille 1234@calendar.example.org/a.ics",
