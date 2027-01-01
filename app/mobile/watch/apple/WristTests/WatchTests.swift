@@ -865,6 +865,10 @@ private func made(_ of: Any) -> String {
   }
   #expect(due.map { $0?.text } == [nil, "quand il pourra", "En retard, lundi", "En retard, hier", "Aujourd’hui", "Demain", "Samedi", "8 déc.", "En retard, 2 nov."])
   #expect(due.map { $0?.late } == [nil, false, true, true, false, false, false, false, true])
+  // French writes « 1er », for the first only.
+  let firsts = ["2027-01-01", "2027-01-02", "2027-01-11", "2027-01-21", "2026-11-01"]
+  #expect(firsts.map { words.due($0, today: "2026-11-26")?.text } == ["1er janv.", "2 janv.", "11 janv.", "21 janv.", "En retard, 1er nov."])
+  #expect(firsts.map { english.due($0, today: "2026-11-26")?.text } == ["Jan 1", "Jan 2", "Jan 11", "Jan 21", "Overdue, Nov 1"])
   let zone = try #require(TimeZone(identifier: "Europe/Paris"))
   let start = 1_795_699_800
   let meeting = Coming(key: "event:a", start: start, end: start + 3_600, title: "Atelier Brindille", place: "Salle Pléiade")

@@ -8,6 +8,7 @@ import org.junit.Test
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 /** The same cases as `GlanceTests.swift` of the iPhone's widgets. */
 class GlanceTest {
@@ -87,5 +88,19 @@ class GlanceTest {
         val glance = Glance("fr", "system", null, listOf(), 0, "granted", listOf(), 0, mapOf(), listOf(), mapOf("late" to "dont {n} en retard"), 300)
         assertEquals(LocalDate.of(2026, 11, 27), Seen(glance, mapOf(), 1_795_734_000, ZoneId.of("Europe/Paris")).today)
         assertEquals("dont 2 en retard", glance.word("late", "n" to "2"))
+    }
+
+    /** With the patterns Android gives for a day: French says « 1er », for the first only, and a name or an hour stays as it is. */
+    @Test
+    fun theFirstOfAMonthIsWrittenAsPeopleDo() {
+        fun said(pattern: String, locale: Locale) = listOf(1, 2, 11, 21).map { LocalDate.of(2027, 1, it).inWords(pattern, locale) }
+        for (locale in listOf(Locale.FRANCE, Locale.CANADA_FRENCH, Locale.forLanguageTag("fr-US"))) {
+            assertEquals(listOf("1er janvier 2027", "2 janvier 2027", "11 janvier 2027", "21 janvier 2027"), said("d MMMM y", locale))
+            assertEquals(listOf("vendredi", "samedi", "lundi", "jeudi"), said("EEEE", locale))
+        }
+        assertEquals(listOf("1er janv.", "2 janv.", "11 janv.", "21 janv."), said("d MMM", Locale.FRANCE))
+        assertEquals(listOf("ven. 1er janv.", "sam. 2 janv.", "lun. 11 janv.", "jeu. 21 janv."), said("EEE d MMM", Locale.FRANCE))
+        assertEquals(listOf("Jan 1", "Jan 2", "Jan 11", "Jan 21"), said("MMM d", Locale.US))
+        assertEquals(listOf("Fri 1 Jan", "Sat 2 Jan", "Mon 11 Jan", "Thu 21 Jan"), said("EEE d MMM", Locale.UK))
     }
 }

@@ -36,6 +36,7 @@ import { detectWake, fold } from './wake';
 import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
 import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
+import { inWords } from './format';
 import { t } from './i18n.svelte';
 import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
@@ -286,7 +287,7 @@ export function createMockBackend(world?: MockWorld): Backend {
       const d = new Date(new Date(view.meeting_started_at).getTime() + t * 1000);
       return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     };
-    const day = new Date(view.meeting_started_at).toLocaleDateString(en ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const day = inWords(new Date(view.meeting_started_at), { day: 'numeric', month: 'long', year: 'numeric' }, en ? 'en-GB' : 'fr-FR');
     return [view.meeting_title ?? (en ? 'Meeting' : 'Réunion'), day, view.t0 != null ? `${hm(view.t0)}–${hm(view.t1)}` : ''].filter(Boolean).join(', ');
   };
   /** A speaker nobody named, as the core writes it in an export (`export_label`). */

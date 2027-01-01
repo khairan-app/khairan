@@ -726,6 +726,10 @@ class WatchTest {
             listOf(null, "quand il pourra" to false, "En retard, lundi" to true, "En retard, hier" to true, "Aujourd’hui" to false, "Demain" to false, "Samedi" to false, "8 déc." to false, "En retard, 2 nov." to true),
             listOf(null, "quand il pourra", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-12-08", "2026-11-02").map(::due),
         )
+        // French writes « 1er », for the first only.
+        val firsts = listOf("2027-01-01", "2027-01-02", "2027-01-11", "2027-01-21", "2026-11-01")
+        assertEquals(listOf("1er janv.", "2 janv.", "11 janv.", "21 janv.", "En retard, 1er nov."), firsts.map { words.due(it, today)?.text })
+        assertEquals(listOf("Jan 1", "Jan 2", "Jan 11", "Jan 21", "Overdue, Nov 1"), firsts.map { Words(json, "en").due(it, today)?.text })
         val zone = ZoneId.of("Europe/Paris")
         val start = OffsetDateTime.parse("2026-11-26T14:30:00+01:00").toEpochSecond()
         val meeting = Coming("event:a", start, start + 3_600, "Atelier Brindille", "Salle Pléiade", null)

@@ -79,7 +79,9 @@ struct Words: Sendable {
     guard let due else { return nil }
     guard let utc = TimeZone(secondsFromGMT: 0), let day = Words.day(due), let now = Words.day(today) else { return (due, false) }
     let away = Int((day.timeIntervalSince(now) / 86_400).rounded())
-    let near = of((-6...6).contains(away) ? "EEEE" : lang == "fr" ? "d MMM" : "MMM d", day, utc)
+    let said = of((-6...6).contains(away) ? "EEEE" : lang == "fr" ? "d MMM" : "MMM d", day, utc)
+    // French says « 1er janv. », and the system « 1 janv. ».
+    let near = said.hasPrefix("1 ") ? "1er" + said.dropFirst() : said
     switch away {
     case -1: return (say("late", ["day": self["yesterday"]]), true)
     case ..<0: return (say("late", ["day": near]), true)

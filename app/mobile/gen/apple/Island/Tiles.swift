@@ -148,7 +148,7 @@ extension Seen {
     case .tomorrow: glance.word("tomorrow")
     case .yesterday: glance.word("yesterday")
     case .near(let date): date.formatted(Date.FormatStyle(locale: locale).weekday(.wide))
-    case .far(let date): date.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated))
+    case .far(let date): dayAndMonth(date, locale)
     }
   }
 }

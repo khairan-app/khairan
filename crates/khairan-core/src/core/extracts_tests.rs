@@ -322,6 +322,25 @@ fn an_extract_is_exported_as_text_and_markdown_with_its_context_line() {
     assert!(en.export_extract(e.id, "markdown").unwrap().starts_with("## Extract\n"));
 }
 
+/// As the title of a note of the day, and as the interface: French writes « 1er », for the first only.
+#[test]
+fn the_context_line_of_an_extract_writes_the_first_of_a_month_as_people_do() {
+    for (day, fr, en) in [
+        ("2027-01-01", "1er janvier 2027", "1 January 2027"),
+        ("2027-01-02", "2 janvier 2027", "2 January 2027"),
+        ("2027-01-11", "11 janvier 2027", "11 January 2027"),
+        ("2027-01-21", "21 janvier 2027", "21 January 2027"),
+    ] {
+        for (lang, said) in [("fr", fr), ("en", en)] {
+            let core = core_in(lang);
+            let s = atlas(&core);
+            let mut e = core.create_extract(ID, &[s[1].id], None, None).unwrap();
+            e.meeting_started_at = format!("{day}T10:00:00+01:00");
+            assert_eq!(crate::export::extract_context(&e, lang), format!("Revue Atlas, {said}, 10:00–10:01"));
+        }
+    }
+}
+
 #[test]
 fn an_extract_is_shared_as_a_steno_file_of_its_own() {
     let sender = core();

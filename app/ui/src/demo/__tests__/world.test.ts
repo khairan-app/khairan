@@ -78,6 +78,15 @@ describe.each(LANGS)('the made-up world of the demo (%s)', (lang) => {
   });
 });
 
+it('dates a summary as the app does: French writes « 1er », for the first only', () => {
+  const days = (lang: Lang) => ['01', '02', '11', '21'].map((day) => {
+    const daily = demoWorld(lang, new Date(`2027-01-${day}T14:20`)).meetings.find((m) => m.meeting.id === DAILY)!;
+    return daily.reports[0].markdown.split('\n')[0].split(' — ').at(-1);
+  });
+  expect(days('fr')).toEqual(['1er janvier 2027', '2 janvier 2027', '11 janvier 2027', '21 janvier 2027']);
+  expect(days('en')).toEqual(['1 January 2027', '2 January 2027', '11 January 2027', '21 January 2027']);
+});
+
 it('is the same world in both languages', () => {
   const [fr, en] = LANGS.map((l) => demoWorld(l, TIMES[2]));
   const shape = (w: typeof fr) => w.meetings.map((m) => [m.meeting.id, m.meeting.started_at, m.segments.length, m.decisions.length, m.actions.map((a) => [a.status, a.due, a.check?.status])]);

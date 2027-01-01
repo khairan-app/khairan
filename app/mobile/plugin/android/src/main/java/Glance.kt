@@ -10,7 +10,9 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /** The moments are in seconds since 1970. */
 internal data class Glance(
@@ -97,6 +99,12 @@ internal sealed interface Day {
     /** In the six days before or after: its name is enough. */
     data class Near(val date: LocalDate) : Day
     data class Far(val date: LocalDate) : Day
+}
+
+/** A day as `pattern` writes it, which the phone gives. French says « 1er janv. », as the app does, and the phone « 1 janv. ». */
+internal fun LocalDate.inWords(pattern: String, locale: Locale): String {
+    val first = locale.language == "fr" && dayOfMonth == 1
+    return DateTimeFormatter.ofPattern(if (first) pattern.replace(Regex("d+"), "d'er'") else pattern, locale).format(this)
 }
 
 /** The file as it is to be drawn at some moment. */
