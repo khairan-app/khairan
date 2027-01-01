@@ -995,7 +995,7 @@ static TABLE: &[(&str, &str)] = &[
     ("calendrier : délai dépassé", "calendar: timed out"),
     ("calendrier interrompu", "calendar interrupted"),
     // ------------------------------------------------------------ calendar_sources.rs
-    ("la liste des calendriers (calendars.txt) est illisible", "the list of calendars (calendars.txt) cannot be read"),
+    ("la liste des calendriers ({}) est illisible", "the list of calendars ({}) cannot be read"),
     ("indiquez l'adresse ou le fichier d'un calendrier", "give the address or the file of a calendar"),
     (
         "cette adresse de calendrier n'est pas lisible : copiez-la de nouveau en entier",

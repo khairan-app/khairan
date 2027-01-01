@@ -61,7 +61,7 @@ pub(crate) fn checked_events(events: Vec<CalendarEvent>) -> Vec<CalendarEvent> {
 pub(crate) fn checked_sources(sources: Vec<khairan_protocol::CalendarSourceStatus>) -> Vec<khairan_protocol::CalendarSourceStatus> {
     sources
         .into_iter()
-        .take(khairan_protocol::calendar_list::MAX_LIST_ENTRIES)
+        .take(khairan_protocol::calendar_list::MAX_LISTED)
         .filter(|s| s.id.len() == 16 && s.id.bytes().all(|b| b.is_ascii_hexdigit()))
         .filter(|s| ["ok", "unreadable", "unreachable", "pending", "refused"].contains(&s.state.as_str()))
         .map(|mut s| {
@@ -147,7 +147,8 @@ pub struct UpcomingEvent {
 }
 
 /// Réunions à venir : réunions prévues, et événements du calendrier (si la permission est
-/// accordée). `calendar` : état de la permission (`granted | denied | unknown | unavailable`).
+/// accordée). `calendar` : état de la permission (`granted | denied | unknown | unavailable | none`). `none`: a Linux computer that
+/// has no calendar to read; the interface then leads to the setting that adds one.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Upcoming {
     pub planned: Vec<Meeting>,
@@ -326,25 +327,38 @@ impl crate::core::Core {
 
 /// État de la permission Calendriers (dernier relevé du sidecar).
 pub(crate) fn calendar_permission(inner: &Inner) -> Result<String> {
+    Ok(announced_calendar(inner)?.unwrap_or_else(|| "unknown".into()))
+}
+
+/// What the sidecar said last of the calendar, `None` when it never has.
+fn announced_calendar(inner: &Inner) -> Result<Option<String>> {
     Ok(inner
         .db
         .get_runtime("permissions")?
         .and_then(|(v, _)| serde_json::from_str::<serde_json::Value>(&v).ok())
-        .and_then(|v| v.get("calendar").and_then(|c| c.as_str()).map(String::from))
-        .unwrap_or_else(|| "unknown".into()))
+        .and_then(|v| v.get("calendar").and_then(|c| c.as_str()).map(String::from)))
+}
+
+/// What the interface is told of a calendar that the sidecar of a computer of the system `os` announces so (`said`).
+fn calendar_state<'a>(os: &str, said: Option<&'a str>) -> &'a str {
+    match (os, said) {
+        (_, Some("granted")) => "granted",
+        // Nothing to grant: neither GNOME's calendars nor a file or an address.
+        ("linux", Some(_)) => "none",
+        // No system calendar until the sidecar reports one.
+        ("linux" | "windows", _) => "unavailable",
+        (_, said) => said.unwrap_or("unknown"),
+    }
 }
 
 /// Réunions prévues et événements des `days` prochains jours.
 pub(crate) async fn upcoming(inner: &Inner, days: i64) -> Result<Upcoming> {
     let planned = inner.db.planned_meetings()?;
-    let perm = calendar_permission(inner)?;
+    let said = announced_calendar(inner)?;
     let mut events = vec![];
-    let mut state = perm.clone();
-    // Linux and Windows: no system calendar until the sidecar reports one (`granted`).
-    if cfg!(any(target_os = "linux", windows)) && inner.device == crate::core::DeviceKind::Computer && perm != "granted" {
-        state = "unavailable".into();
-    }
-    if perm == "granted" {
+    let os = if inner.device == crate::core::DeviceKind::Computer { std::env::consts::OS } else { "" };
+    let mut state = calendar_state(os, said.as_deref()).to_owned();
+    if state == "granted" {
         let now = jiff::ZonedDateTime::now();
         let to = now.checked_add(jiff::SignedDuration::from_hours(24 * days.clamp(1, 31)))?;
         match calendar_events(inner, Some(khairan_protocol::iso8601(&now)), Some(khairan_protocol::iso8601(&to))).await {
@@ -561,6 +575,20 @@ mod tests {
                 .collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_linux_computer_without_any_calendar_is_told_from_one_that_has_not_said_yet() {
+        assert_eq!(calendar_state("linux", Some("unknown")), "none");
+        assert_eq!(calendar_state("linux", None), "unavailable");
+        assert_eq!(calendar_state("linux", Some("granted")), "granted");
+        for said in [None, Some("unknown")] {
+            assert_eq!(calendar_state("windows", said), "unavailable");
+            assert_eq!(calendar_state("macos", said), "unknown");
+            // A phone, whatever its system.
+            assert_eq!(calendar_state("", said), "unknown");
+        }
+        assert_eq!(calendar_state("macos", Some("denied")), "denied");
     }
 
     #[test]

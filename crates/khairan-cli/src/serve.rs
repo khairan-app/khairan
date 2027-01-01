@@ -173,7 +173,7 @@ async fn guard(State(access): State<Access>, req: Request, next: Next) -> Respon
 }
 
 /// What this server refuses: a calendar is added or removed from the app on this computer only (SECURITY.md), which also keeps
-/// one process writing `calendars.txt`.
+/// one process writing the list of Settings (`calendars.txt` on Windows, `calendars-added.txt` on Linux).
 const APP_ONLY: [&str; 2] = ["add_calendar_source", "remove_calendar_source"];
 
 async fn invoke(State(core): State<Core>, Path(cmd): Path<String>, body: Result<axum::body::Bytes, BytesRejection>) -> Response {

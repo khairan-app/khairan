@@ -19,7 +19,7 @@ vi.mock('../api', () => ({
   onEvent: () => () => {},
 }));
 
-const team = (state: string | null): CalendarSource => ({ id: '0123456789abcdef', kind: 'address', label: 'calendar.example.org', name: null, state });
+const team = (state: string | null): CalendarSource => ({ id: '0123456789abcdef', kind: 'address', label: 'calendar.example.org', name: null, state, by_hand: false });
 
 let component: ReturnType<typeof mount> | undefined;
 let target: HTMLElement;

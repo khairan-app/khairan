@@ -13,7 +13,7 @@
   import { defaultConsentMessage } from '../../lib/listening';
   import { participantNotice } from '../../lib/participantNotice';
   import { t, tn } from '../../lib/i18n.svelte';
-  import { isWindows } from '../../lib/platform';
+  import { isLinux, isWindows } from '../../lib/platform';
   import { changeSettings, useAutosave } from './autosave.svelte';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
@@ -132,12 +132,15 @@
     }
   }
 
+  /** The calendars added in Settings go too: their addresses are secrets. macOS has none to lose. */
+  const addsCalendars = isWindows || isLinux;
+
   async function wipe() {
     const linked = await api.deviceSyncStatus().then((s) => s.devices.length > 0).catch(() => false);
-    // Windows: the calendars added in Settings go too (their addresses are secrets); elsewhere there are none to lose.
-    const message = isWindows
+    const said = addsCalendars
       ? t('Toutes les réunions, transcriptions, comptes rendus, demandes, notes et projets, les dépôts et connecteurs enregistrés, les calendriers ajoutés et leurs adresses privées, ainsi que les sauvegardes et les journaux de Khairan, seront effacés de cet ordinateur. Les autres réglages sont conservés, comme l’historique que votre agent IA garde de son côté. Cette action est irréversible.')
       : t('Toutes les réunions, transcriptions, comptes rendus, demandes, notes et projets, les dépôts et connecteurs enregistrés, ainsi que les sauvegardes et les journaux de Khairan, seront effacés de cet ordinateur. Les réglages sont conservés, comme l’historique que votre agent IA garde de son côté. Cette action est irréversible.');
+    const message = isLinux ? `${said} ${t('Votre liste calendars.txt, écrite à la main, et les agendas de GNOME ne changent pas.')}` : said;
     if (!(await confirmDialog({
       title: t('Tout supprimer ?'),
       message: linked ? `${message} ${t('Vos autres appareils gardent leurs données : cet ordinateur cesse d’abord de se synchroniser avec eux.')}` : message,
@@ -238,7 +241,7 @@
     </p>
 </SettingsRow>
 <SettingsRow label={t('Tout supprimer')} class="danger-zone">
-    <p class="muted small">{isWindows ? t('Efface toutes les données de Khairan sur cet ordinateur, calendriers ajoutés compris. Les autres réglages sont conservés.') : t('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')}</p>
+    <p class="muted small">{addsCalendars ? t('Efface toutes les données de Khairan sur cet ordinateur, calendriers ajoutés compris. Les autres réglages sont conservés.') : t('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')}</p>
     <div><button class="btn danger" onclick={wipe}><Icon name="trash" size={14} />{t('Tout supprimer…')}</button></div>
 </SettingsRow>
 

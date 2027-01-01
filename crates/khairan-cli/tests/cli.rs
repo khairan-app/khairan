@@ -2347,7 +2347,9 @@ fn a_private_calendar_address_is_given_to_nothing() {
         }
     }
     let h = home();
-    std::fs::write(h.join("calendars.txt"), format!("https://calendar.example.org/{SECRET}/basic.ics\n")).unwrap();
+    for list in ["calendars.txt", "calendars-added.txt"] {
+        std::fs::write(h.join(list), format!("https://calendar.example.org/{SECRET}/basic.ics\n")).unwrap();
+    }
     let id = meeting_id(&h);
     let args = serde_json::json!({ "id": id }).to_string();
     let out_dir = h.join("out");
@@ -2379,5 +2381,6 @@ fn a_private_calendar_address_is_given_to_nothing() {
     }
     let mut found = vec![];
     holding(&h, &mut found);
-    assert_eq!(found, ["calendars.txt"]);
+    found.sort();
+    assert_eq!(found, ["calendars-added.txt", "calendars.txt"]);
 }

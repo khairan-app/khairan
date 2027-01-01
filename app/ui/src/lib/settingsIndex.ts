@@ -40,6 +40,8 @@ type Entry = Omit<Setting, 'section'>;
 const mac = () => isMac;
 const linux = () => isLinux;
 const windows = () => isWindows;
+/** Where calendar files and addresses are added (`CalendarSources.svelte`). */
+const addsCalendars = () => isWindows || isLinux;
 /** Where « Dicter ici » is offered (`offeredShortcuts`). */
 const typesHere = () => isMac || isWindows;
 
@@ -118,6 +120,9 @@ const AUDIO: Entry[] = [
   { id: 'call-add', name: tk('Ajouter une app'), under: tk('Apps de visio'), words: tk('visio identifiant bundle programme flatpak technique'), advanced: true },
 ];
 
+/** The page where a calendar file or address is added, opened on that setting. */
+export const ADD_CALENDAR = '/settings?section=permissions&setting=calendars';
+
 const PERMISSIONS: Entry[] = [
   { id: 'perm-server', name: tk('Serveur son'), words: tk('pulseaudio pipewire'), at: '.perms li:nth-child(1)', when: linux },
   { id: 'perm-mic', name: tk('Micro'), words: tk('autorisation droit microphone'), at: '.perms li:nth-child(1)', when: () => !isLinux },
@@ -127,7 +132,7 @@ const PERMISSIONS: Entry[] = [
   { id: 'perm-audio-linux', name: tk('Audio des apps'), words: tk('son capture'), at: '.perms li:nth-child(3)', when: linux },
   { id: 'perm-accessibility', name: tk('Accessibilité'), words: tk('autorisation droit titre de l’appel'), at: '.perms li:nth-child(3)', when: mac },
   { id: 'perm-calendar', name: tk('Calendriers'), words: tk('autorisation droit agenda'), at: '.perms li:nth-child(4)', when: mac },
-  { id: 'calendars-windows', name: tk('Calendriers'), words: tk('agenda ics google outlook réunions adresse'), at: '[data-setting="calendars"]', when: windows },
+  { id: 'calendars', name: tk('Calendriers'), words: tk('agenda ics google outlook réunions adresse'), at: '[data-setting="calendars"]', when: addsCalendars },
   { id: 'desktop-shortcuts', name: tk('Son et raccourcis'), words: tk('raccourcis globaux clavier commandes wayland bureau'), at: '.dsc', when: linux },
 ];
 
@@ -145,8 +150,8 @@ const PRIVACY: Entry[] = [
   { id: 'excluded-titles', name: tk('Réunions exclues'), desc: [tk('Transcrites, mais marquées confidentielles si le titre contient l’un de ces mots.')], words: tk('titres confidentiel') },
   { id: 'confidential-summary', name: tk('Compte rendu local pour les réunions confidentielles'), under: tk('Réunions confidentielles'), desc: [tk('Aucun appel à une IA qui quitte l’ordinateur : ni agent IA, ni agent de secours, ni vérification avec le code et les outils, ni question, ni export automatique.')], words: tk('confidentialité ia locale') },
   { id: 'memo-files', name: tk('Pièces jointes des notes'), words: tk('taille stockage disque fichiers') },
-  { id: 'wipe', name: tk('Tout supprimer'), desc: [tk('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')], words: tk('effacer données réinitialiser'), when: () => !isWindows },
-  { id: 'wipe-windows', name: tk('Tout supprimer'), desc: [tk('Efface toutes les données de Khairan sur cet ordinateur, calendriers ajoutés compris. Les autres réglages sont conservés.')], words: tk('effacer données réinitialiser'), when: windows },
+  { id: 'wipe', name: tk('Tout supprimer'), desc: [tk('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')], words: tk('effacer données réinitialiser'), when: () => !addsCalendars() },
+  { id: 'wipe-calendars', name: tk('Tout supprimer'), desc: [tk('Efface toutes les données de Khairan sur cet ordinateur, calendriers ajoutés compris. Les autres réglages sont conservés.')], words: tk('effacer données réinitialiser'), when: addsCalendars },
 ];
 
 const UPDATES: Entry[] = [

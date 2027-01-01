@@ -150,7 +150,7 @@ pub enum SidecarEvent {
     Calendar {
         #[serde(default)]
         events: Vec<CalendarEvent>,
-        /// Windows: what became of each calendar of `calendars.txt`. The other sidecars do not say.
+        /// Linux and Windows: what became of each calendar file and address of this computer. The other sidecars do not say.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         sources: Vec<CalendarSourceStatus>,
     },

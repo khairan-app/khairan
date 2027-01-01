@@ -225,6 +225,16 @@ describe('Today: the first day', () => {
     expect(document.activeElement).toBe(button('Écrire une note'));
   });
 
+  it('leads to the setting that adds a calendar when a Linux computer has none', async () => {
+    calendar = 'none';
+    await show();
+    button(CALENDAR)!.click();
+    await settle();
+
+    expect(location.hash).toBe('#/settings?section=permissions&setting=calendars');
+    expect(mocks.requestPermission).not.toHaveBeenCalled();
+  });
+
   it('sends a refused calendar to the system settings', async () => {
     calendar = 'denied';
     await show();

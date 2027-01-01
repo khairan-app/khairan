@@ -1780,7 +1780,7 @@ async fn an_answer_naming_a_calendar_just_taken_out_is_asked_again() {
     let (request, mut answer) = calendar_request("2026-12-04T08:00:00Z");
     session.on_cmd(request).await;
     let first_sent = session.calendar.sent_at().unwrap();
-    std::fs::write(crate::calendar_sources::list_file(), "").unwrap();
+    std::fs::write(crate::calendar_sources::settings_list(), "").unwrap();
     let named = |title: &str| crate::planning::CalendarEvent { title: title.into(), ..Default::default() };
     let said = khairan_protocol::CalendarSourceStatus { id: gone, name: None, state: "ok".into() };
     tokio::time::sleep(Duration::from_millis(5)).await;

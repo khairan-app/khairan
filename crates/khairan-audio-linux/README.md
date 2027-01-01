@@ -16,7 +16,7 @@ logs **only on stderr**. No audio ever leaves the computer; only the models are 
 | Re-transcription | Canary 1B v2 | Canary 180M Flash (fr, en, es, de) |
 | Diarization | FluidAudio | pyannote segmentation 3.0 + 3D-Speaker ERes2Net (sherpa-onnx) |
 | Devices | Core Audio UID | PulseAudio node name (`alsa_input.usb-…`), stable across reconnections |
-| Calendar | EventKit | Evolution Data Server (local cache), `.ics` files or `https://` addresses from `calendars.txt` (`calendar.rs`, `ical.rs`) |
+| Calendar | EventKit | Evolution Data Server (local cache), `.ics` files or `https://` addresses from `calendars.txt` (by hand) and `calendars-added.txt` (Settings) (`calendar.rs`, `ical.rs`) |
 | Permissions | TCC | none: `microphone` / `system_audio` = `granted` as soon as the sound server responds, `accessibility` = `granted` if X11 is reachable, `calendar` = `granted` if a source exists |
 
 sherpa-onnx's diarization does not give the vectors of the voices it finds, so the embedding model
@@ -95,7 +95,7 @@ file permissions (`cfg(unix)`).
 This crate keeps what depends on Linux: PulseAudio / PipeWire (`pulse.rs`, the streams of
 `capture.rs`, the
 transport and headphone guesses of `devices.rs`), `/proc` (`procinfo.rs`), the call monitor
-(`calls.rs`), X11 windows (`x11.rs`), double-press shortcuts (`hotkeys.rs`), the Evolution and `calendars.txt` sources (`calendar.rs`),
+(`calls.rs`), X11 windows (`x11.rs`), double-press shortcuts (`hotkeys.rs`), the Evolution, `calendars.txt` and `calendars-added.txt` sources (`calendar.rs`),
 the protocol controller (`controller.rs`, which drives these) and the command-line tools
 (`tools.rs`).
 

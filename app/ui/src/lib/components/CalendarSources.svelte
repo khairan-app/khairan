@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Windows, Settings: the calendar files and https addresses whose meetings Khairan lists. A private address is a secret: once
-  // saved, the core gives back its computer's name and an id, never the address, and the field is emptied.
+  // Windows and Linux, Settings: the calendar files and https addresses whose meetings Khairan lists. A private address is a
+  // secret: once saved, the core gives back an id and its computer's name when it is sure, never the address, and the field is
+  // emptied. On Linux, what the user wrote by hand in `calendars.txt` is listed too, and is theirs alone to change.
   import { onMount, tick } from 'svelte';
   import { api } from '../api';
+  import { isLinux, isWindows } from '../platform';
   import { apiError } from '../errors';
   import { t, tk } from '../i18n.svelte';
   import type { CalendarSource } from '../types';
@@ -36,16 +38,20 @@
   let mounted = false;
   /** Only the last answer is shown: an older one may name a calendar that was removed since. */
   let asked = 0;
+  /** Linux: the calendar just removed that is still listed, since the user also wrote it by hand. */
+  let kept = $state<string | null>(null);
+  const KEPT = tk('Retiré des Réglages. Il reste dans cette liste, car il est aussi écrit dans votre fichier calendars.txt.');
 
-  const nameOf = (s: CalendarSource) => s.name ?? s.label ?? t('Entrée refusée');
-  const kindOf = (s: CalendarSource) =>
-    s.kind === 'address'
-      ? t('Adresse sur {host}', { host: s.label ?? '' })
-      : s.kind === 'file'
-        ? t('Fichier {name}', { name: s.label ?? '' })
-        : s.label
-          ? t('Adresse sur {host}', { host: s.label })
-          : t('Ligne écrite à la main dans calendars.txt');
+  const nameOf = (s: CalendarSource) => s.name ?? s.label ?? (s.kind === 'refused' ? t('Entrée refusée') : t('Calendrier sans nom'));
+  const kindOf = (s: CalendarSource) => {
+    if (s.kind === 'list') return t('Votre liste écrite à la main');
+    if (s.label) return s.kind === 'file' ? t('Fichier {name}', { name: s.label }) : t('Adresse sur {host}', { host: s.label });
+    // Added here or not: the core keeps its computer's name to itself when it may be a piece of a password.
+    if (s.kind === 'address') return t('Adresse https://');
+    // Settings never writes a line that is refused: on Windows, where the user may write in the same list, it is theirs.
+    if (s.by_hand || (isWindows && s.kind === 'refused')) return t('Ligne écrite à la main dans calendars.txt');
+    return s.kind === 'file' ? t('Fichier .ics') : t('Ligne non reconnue');
+  };
 
   async function read() {
     clearTimeout(timer);
@@ -90,6 +96,7 @@
       const list = await api.addCalendarSource(source);
       sources = list;
       entry = '';
+      kept = null;
       said = t('Calendrier ajouté.');
       again = 0;
       void read();
@@ -123,7 +130,8 @@
     if (!confirmed) return;
     try {
       sources = await api.removeCalendarSource(s.id);
-      said = t('Calendrier retiré.');
+      kept = sources.some((left) => left.id === s.id) ? s.id : null;
+      said = kept ? t(KEPT) : t('Calendrier retiré.');
       again = 0;
       void read();
       await tick();
@@ -136,7 +144,7 @@
 
 <section class="cals" data-setting="calendars" aria-labelledby="calendars-title">
   <h2 class="group-title" id="calendars-title">{t('Calendriers')}</h2>
-  <p class="muted">{t('Vos réunions à venir paraissent dans « Aujourd’hui » et « Réunions », avec les invités. Khairan lit ces calendriers et n’y écrit rien.')}</p>
+  <p class="muted">{t('Vos réunions à venir paraissent dans « Aujourd’hui » et « Réunions », avec les invités. Khairan lit ces calendriers et n’y écrit rien.')}{#if isLinux}{' '}{t('Ceux de GNOME (Agenda, Evolution, comptes en ligne) sont lus d’eux-mêmes : ajoutez ici les autres.')}{/if}</p>
 
   {#if sources === null}
     <p class="small muted">{failed ? t('La liste des calendriers n’a pas pu être lue.') : t('Lecture des calendriers…')}</p>
@@ -152,14 +160,23 @@
             <p class="head">
               <strong>{nameOf(s)}</strong>
               {#if state}<span class="badge {state.badge}">{t(state.label)}</span>{/if}
+              {#if s.by_hand && s.kind !== 'list'}<span class="badge">{t('Écrit à la main')}</span>{/if}
             </p>
             <p class="small muted">{kindOf(s)}</p>
-            {#if state?.hint}<p class="small hint">{t(state.hint)}</p>{/if}
+            {#if s.kind === 'list'}
+              <p class="small hint">{t('Ce fichier doit être un texte en UTF-8 de 64 Ko au plus. Les calendriers ajoutés ici sont lus quand même.')}</p>
+            {:else if state?.hint}<p class="small hint">{t(state.hint)}</p>{/if}
+            {#if s.id === kept}<p class="small hint">{t(KEPT)}</p>{/if}
           </div>
-          <button class="btn ghost sm" onclick={() => remove(s)} aria-label={t('Retirer « {name} »', { name: nameOf(s) })}>{t('Retirer')}</button>
+          {#if !s.by_hand}
+            <button class="btn ghost sm" onclick={() => remove(s)} aria-label={t('Retirer « {name} »', { name: nameOf(s) })}>{t('Retirer')}</button>
+          {/if}
         </li>
       {/each}
     </ul>
+    {#if sources.some((s) => s.by_hand)}
+      <p class="small muted">{t('Ce qui est écrit à la main se change dans votre fichier calendars.txt, dans le dossier de données de Khairan, qui n’y touche jamais.')}</p>
+    {/if}
   {/if}
 
   {#if stale || failed}
@@ -198,7 +215,8 @@
 </section>
 
 <style>
-  .cals { margin-top: 24px; }
+  /* Positioned, so that the hidden status line stays in the section: out of it, it made the whole page scroll. */
+  .cals { position: relative; margin-top: 24px; }
   .list { list-style: none; margin: 10px 0; padding: 4px 0; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
   .list li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
   .list li:first-child { border-top: 0; }

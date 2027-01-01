@@ -52,7 +52,8 @@ fn calendar_worker() -> Sender<CalendarRange> {
     let (tx, rx) = unbounded::<CalendarRange>();
     std::thread::spawn(move || {
         for (start, end) in rx {
-            log::send(&Outgoing::Calendar { events: crate::calendar::events(&start, &end), sources: vec![] });
+            let (events, sources) = crate::calendar::read(&start, &end);
+            log::send(&Outgoing::Calendar { events, sources });
         }
     });
     tx

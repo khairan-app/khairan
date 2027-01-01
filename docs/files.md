@@ -31,7 +31,8 @@ is left as it is. They stay out of the roaming `%APPDATA%`.
 | `voices/people.json`, `voices/waiting/<meeting id>.json` | [Remembered voices](guide/meetings.md) (off by default): the people whose voice you asked Sténo to remember, and the voices waiting for a name (7 days at most). Numbers, never sound. Not in the backups, never copied or sent anywhere. | Use Settings → Privacy: delete a person, or "Delete all data". The folder exists only when there is something to keep. |
 | `models/llm/` | Models of the local AI, downloaded from Settings → AI agent → Local AI. | Delete them from Settings. |
 | `models/` (Linux, Windows) | Speech models of the Linux and Windows audio sidecars (`KHAIRAN_MODELS_DIR` to move them). | Yes, all but `llm/` (above); they are downloaded again at the next meeting (about 700 MB). |
-| `calendars.txt` (Linux, Windows) | Your `.ics` calendar files and addresses, one per line: added in Settings on Windows ([Installation](guide/installation.md#windows-beta)), written by hand on Linux ([Linux specifics](guide/installation.md#linux-debian-ubuntu)). A private address is a secret. | Yes: its calendars are no longer listed. |
+| `calendars.txt` (Linux, Windows) | Your `.ics` calendar files and addresses, one per line: added in Settings on Windows ([Installation](guide/installation.md#windows-beta)), written by hand on Linux, where Khairan never writes it ([Linux specifics](guide/installation.md#linux-debian-ubuntu)). A private address is a secret. | Yes: its calendars are no longer listed. |
+| `calendars-added.txt` (Linux) | The calendar files and addresses added in Settings, one per line, readable by you only (mode 600). | Yes: its calendars are no longer listed. |
 
 On macOS the speech models are kept by the audio sidecar in FluidAudio's own model cache, not in
 Sténo's folders, unless `KHAIRAN_MODELS_DIR` names a folder.

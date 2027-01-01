@@ -72,8 +72,8 @@
   envoie et demande est dans sa [politique de confidentialité](../privacy-policy.fr.md).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
   et connecteurs enregistrés, les voix mémorisées, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
-  texte supprimé n'y reste. Sous Windows, les calendriers ajoutés sont effacés aussi,
-  adresses privées comprises, ainsi que ce que le composant d’Edge qui dessine les pages en a retenu ; sous Linux, votre `calendars.txt` reste. Les autres réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
+  texte supprimé n'y reste. Sous Windows et Linux, les calendriers ajoutés dans les réglages sont effacés aussi,
+  adresses privées comprises, ainsi que, sous Windows, ce que le composant d’Edge qui dessine les pages en a retenu. Sous Linux, le `calendars.txt` que vous avez écrit à la main et les agendas de GNOME ne changent pas. Les autres réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
   pas l'historique des autres CLI d'agent (périmètre exact dans [`SECURITY.md`](../../SECURITY.md)). Si un programme tient un de ces
   fichiers à ce moment-là, le reste est effacé et Khairan dit ce qui reste.
 - **Sauvegardes** (copies complètes de la base, droits 600) dans le dossier `backups/` à côté

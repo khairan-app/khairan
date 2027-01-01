@@ -7,17 +7,15 @@
 use std::path::Path;
 use std::time::Duration;
 
-use jiff::ZonedDateTime;
 #[cfg(any(windows, test))]
 use jiff::tz::TimeZone;
 #[cfg(any(windows, test))]
-use jiff::{SignedDuration, Timestamp};
-use khairan_audio_common::calendar::{Fetched, Source, UrlCache, calname, list_entries, to_events, warn_source};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
+use khairan_audio_common::calendar::{self, Source, UrlCache, list_entries};
 #[cfg(any(windows, test))]
-use khairan_audio_common::calendar::{MAX_LIST_BYTES, own_addresses, read_bounded_text};
-use khairan_audio_common::ical;
+use khairan_audio_common::calendar::{MAX_LIST_BYTES, events, own_addresses, read_bounded_text, warn_source};
 use khairan_protocol::calendar_list::{self, Entry, PathStyle, Refusal, entry_id};
-use khairan_protocol::{CalendarEvent, CalendarSourceStatus, PermissionValue};
+use khairan_protocol::{CalendarSourceStatus, PermissionValue};
 
 /// The entries of `list`; some editors begin a file with a byte order mark.
 fn entries(list: &str) -> Vec<String> {
@@ -75,65 +73,7 @@ pub fn read(
             (entry_id(&e), checked)
         })
         .collect();
-    let addresses: Vec<String> =
-        entries.iter().filter_map(|(_, e)| if let Ok(Entry::Address(a)) = e { Some(a.clone()) } else { None }).collect();
-    let mut fetched = urls.snapshot(&addresses, wait).into_iter();
-    let (mut sources, mut statuses) = (vec![], vec![]);
-    for (id, entry) in entries {
-        let (text, state) = match entry {
-            Ok(Entry::Address(_)) => {
-                let Fetched { text, failed, unusable, pending } = fetched.next().unwrap_or_default();
-                let state = match &text {
-                    // Being tried again: not yet a failure, whatever the last try said.
-                    _ if (failed || unusable) && pending => "pending",
-                    _ if failed => "unreachable",
-                    // It answers: too large, or not UTF-8.
-                    _ if unusable => "unreadable",
-                    Some(t) if is_calendar(t) => "ok",
-                    Some(_) => "unreadable",
-                    None if pending => "pending",
-                    None => "unreachable",
-                };
-                (text, state)
-            }
-            Ok(Entry::File(written)) => match whole_path(&written, home) {
-                Ok(path) => match open(&path) {
-                    Ok(Some(text)) if is_calendar(&text) => (Some(text), "ok"),
-                    Ok(_) => (None, "unreadable"),
-                    Err(_) => (None, refused()),
-                },
-                Err(_) => (None, refused()),
-            },
-            Err(_) => (None, refused()),
-        };
-        let text = text.filter(|t| is_calendar(t));
-        let name = text.as_deref().and_then(calname);
-        statuses.push(CalendarSourceStatus { id, name: name.clone(), state: state.to_owned() });
-        sources.extend(text.map(|text| Source { name, text }));
-    }
-    (sources, statuses)
-}
-
-/// Says once an hour that an entry is refused (never which text it holds).
-fn refused() -> &'static str {
-    warn_source("an entry of calendars.txt", "refused: not an https address or a file of this computer", 0);
-    "refused"
-}
-
-/// A page that asks to sign in, or any other file, is no calendar.
-fn is_calendar(text: &str) -> bool {
-    // As the parser reads it: whole lines, in any case.
-    ical::unfold(text).iter().any(|l| l.eq_ignore_ascii_case("BEGIN:VCALENDAR") || l.eq_ignore_ascii_case("BEGIN:VEVENT"))
-}
-
-/// The events of `sources` between `from` and `to`; `me` holds the user's addresses.
-pub fn events(sources: &[Source], from: &ZonedDateTime, to: &ZonedDateTime, me: &[String]) -> Vec<CalendarEvent> {
-    let mut occurrences = vec![];
-    for s in sources {
-        let components = ical::vevents(&s.text);
-        occurrences.extend(ical::expand(&components, from, to).into_iter().map(|o| (s.name.clone(), o)));
-    }
-    to_events(occurrences, me)
+    calendar::read(entries, urls, wait, |written| open(&whole_path(written, home)?))
 }
 
 /// The range of a `calendar_events` request in this computer's time: from now, for 7 days, as on Linux.

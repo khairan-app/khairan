@@ -62,8 +62,8 @@
   is in its [privacy policy](../privacy-policy.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
   connectors, remembered voices, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
-  On Windows the calendars you added go too, private addresses included, and what the part of Edge that draws the pages remembers
-  of them; on Linux your `calendars.txt` stays.
+  On Windows and Linux the calendars you added in Settings go too, private addresses included, and on Windows what the part of
+  Edge that draws the pages remembers of them. On Linux, the `calendars.txt` you wrote by hand and GNOME's calendars stay as they are.
   Other settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
   CLIs (exact scope in [`SECURITY.md`](../../SECURITY.md)). If a program holds one of its files at that moment, the rest is erased and
   Khairan says what stays.

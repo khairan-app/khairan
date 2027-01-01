@@ -212,11 +212,14 @@ sound server restart, full chain with `khairan serve`), core and app adapted
 (per-platform `call_apps`, document extraction without `textutil`, diagnostics,
 `khairan-app --toggle/--aside/--note/--mark/--dictate/--new-note/--capture/--show` actions for shortcuts under Wayland, plus
 `--start/--stop` with `--if-running` for `khairan listen`, full status bar
-menu), `make deps`, `make install` (into `~/.local`), `make deb`. While it listens, GNOME or KDE is
+menu), `make deps`, `make install` (into `~/.local`), `make deb`. Settings → « Son et raccourcis » adds and removes calendar
+files and `https://` addresses, as on Windows (#1756: `calendars-added.txt`, beside the `calendars.txt` that the user writes by
+hand and that is only shown; `khairan_audio_common::calendar::linux`). While it listens, GNOME or KDE is
 asked not to suspend the computer by itself (`awake.rs`, #1670; checked against the two desktops' own
 tools with stand-in power services). Still to validate on
 a real desktop: real Teams for Linux / Slack / Zoom clients, native PipeWire, GNOME
-AppIndicator icon, clicking on notifications, the computer kept awake on GNOME and on KDE.
+AppIndicator icon, clicking on notifications, the computer kept awake on GNOME and on KDE, a calendar file and
+address added in the installed app (#1756).
 
 **Windows port (in beta, D-036, issue #946, `docs/spikes.md` S6)**: in December 2026 the installed app was
 used from end to end on GitHub's machines (Windows 11 26200 on ARM64, Windows Server 2025 on x64), with its real mouse,
@@ -315,7 +318,8 @@ Desktop passes on, an agent signed in.
   macOS texts. On Windows, Settings → "Micro et son" shows the microphone's privacy setting and the
   apps' audio, whose buttons open `ms-settings:privacy-microphone` and `ms-settings:sound`; the
   same section adds and removes calendar files and `https://` addresses (#1724,
-  `CalendarSources.svelte`, `core::calendar_sources`, `khairan-audio-windows/src/calendar.rs`; no
+  `CalendarSources.svelte`, `core::calendar_sources`, `khairan-audio-windows/src/calendar.rs`; Linux has the same setting (#1756,
+  below); no
   Windows system calendar is read; tried in the installed app on GitHub's machines: a made-up file
   as Outlook writes them, an address, what is refused, « Aujourd'hui », and the people invited to the meeting listened to); call apps are
   programs (`zoom.exe`); the

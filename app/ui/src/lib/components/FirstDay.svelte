@@ -4,6 +4,7 @@
   import { onDestroy, tick } from 'svelte';
   import { api } from '../api';
   import { navigate } from '../router.svelte';
+  import { ADD_CALENDAR } from '../settingsIndex';
   import { EXAMPLE_PATH } from '../example/id';
   import { pickRecording } from '../recordingImport.svelte';
   import { pickTranscript } from '../transcriptImport.svelte';
@@ -17,7 +18,7 @@
     onhide,
     onrecheck,
   }: {
-    /** `Upcoming.calendar`: only `unknown` and `denied` leave something to allow. */
+    /** `Upcoming.calendar`: `unknown` and `denied` leave something to allow, `none` (Linux) a calendar to add. */
     calendar: string | undefined;
     onwrite: () => void;
     onhide: () => void;
@@ -25,7 +26,7 @@
     onrecheck: () => Promise<void>;
   } = $props();
 
-  const canConnect = $derived(calendar === 'unknown' || calendar === 'denied');
+  const canConnect = $derived(calendar === 'unknown' || calendar === 'denied' || calendar === 'none');
   let writeButton: HTMLButtonElement | undefined = $state();
   let exampleButton: HTMLButtonElement | undefined = $state();
   export function focusExample() {
@@ -63,6 +64,7 @@
     next();
   }
   async function connectCalendar() {
+    if (calendar === 'none') return navigate(ADD_CALENDAR);
     try {
       // Once denied, macOS never asks again: only System Settings can turn access back on.
       if (calendar === 'denied') await api.openPermissionSettings('calendar');

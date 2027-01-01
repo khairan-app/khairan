@@ -150,8 +150,8 @@ the system and the administrators.
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), the remembered voices (`voices/`), and
   empties the log files (`logs/`). On macOS and Windows it takes back the notifications that the system still lists, which say the
-  titles of the meetings. On Windows it also deletes the calendars added in Settings (`calendars.txt`, with their
-  private addresses) and what WebView2 remembers of the pages (above); on Linux that file, which you write by hand, is left as it is. This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
+  titles of the meetings. On Windows and Linux it also deletes the calendars added in Settings, with their private addresses
+  (`calendars.txt` on Windows, `calendars-added.txt` on Linux), and on Windows what WebView2 remembers of the pages (above). On Linux, `calendars.txt`, which you write by hand, and GNOME's calendars are left as they are. This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
   write-ahead log emptied, so the deleted text is left neither in `khairan.db` nor in
   `khairan.db-wal`. It keeps the settings (including your profile, the consent message, the
   excluded titles and summary templates), the downloaded audio models, the files you exported
@@ -365,22 +365,27 @@ the system and the administrators.
     Windows does not know yet all those it trusts. The SHA-256 of each of the five downloads is
     pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that does not match is
     refused and nothing of it is kept. Once installed, the files are not checked again.
-- **Calendar subscriptions** (Linux and Windows): the `.ics` addresses of `calendars.txt`, in the
-  data folder (`~/.local/share/Khairan` on Linux, `%LOCALAPPDATA%\Khairan` on Windows), are fetched
+- **Calendar subscriptions** (Linux and Windows): the `.ics` addresses added in Settings or written by hand, in the
+  data folder (`%LOCALAPPDATA%\Khairan\calendars.txt` on Windows; on Linux, in `~/.local/share/Khairan`, `calendars-added.txt`
+  for those of Settings and `calendars.txt` for yours, which Khairan never writes), are fetched
   over HTTPS only, redirects included (a plain `http://` entry is ignored), only when the calendars are
   asked for: once read, not again for 10 minutes; after a failure, the next time they are asked for once
   1, 5, then 15 minutes have gone by. Nothing else is sent with
   the request. They go through the proxy of the environment
   variables and, on Windows when there is none, the one Windows is set to use (a PAC script is told
   the computer's name of the address only). An address with a user name or password is not accepted
-  from Settings, nor fetched on Windows.
-  A private calendar address is a secret: it is kept in that file only, readable by you alone,
+  from Settings, nor fetched on Windows; one that you wrote by hand on Linux is fetched as before, and shown without them.
+  A private calendar address is a secret: it is kept in that file only, readable by you alone (on Linux, `calendars.txt` keeps
+  the rights that you gave it: `chmod 600` makes it yours alone),
   never in the database, so no export, backup, synchronization, phone, search, `khairan mcp` or
   agent request holds it; once saved, the app gives back the computer's name only, and neither the
   log nor an error repeats it. The file is not encrypted: a program running under your account
   can read it, and so can a copy of the whole data folder. Calendars are added and removed one by
   one from the app on this computer only; `khairan serve` refuses both, but whoever holds its token
-  can still ask it to delete everything, the calendars included on Windows. On Windows a calendar file is opened only from a drive of this
+  can still ask it to delete everything, the calendars added in Settings included. On Linux, a calendar is read only from a
+  file: a named pipe, a device or a folder is not opened, and a `.ics` file on a disk that no longer answers
+  holds neither the other calendars nor the listening. The two lists themselves are in the data folder: on a disk that no longer
+  answers, reading them waits, as for all that Khairan keeps there. On Windows a calendar file is opened only from a drive of this
   computer: opening a network path (`\\server\…`) would hand your Windows identity to that server.
   The links on the way are checked just before the file is opened, not by the opening itself: an
   account that can replace a folder or the file of that path (a shared folder), and may create
@@ -444,7 +449,7 @@ its own vendor, under its own configuration, and is not listed here):
 | `github.com` | Update check, when `api.github.com` refuses for its limit; `install.sh` and `install.ps1` run without a version, to find the latest release; installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux and Windows audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
-| The `https` addresses in `calendars.txt` (and where they redirect) | Linux and Windows, only for the calendars you listed |
+| The `https` addresses of your calendars (and where they redirect) | Linux and Windows, only for the calendars you added in Settings or listed by hand |
 | `go.microsoft.com` (and where it redirects) | Windows, the installer, only on a computer without WebView2, the part of Edge that draws Khairan's pages |
 | `config.edge.skype.com`, `edge.microsoft.com` | Windows, WebView2 by itself: its settings when it starts, then the updates of its parts (observed in January 2027) |
 | `tuf-repo-cdn.sigstore.dev`, `tuf-repo.github.com` | Only `sh install.sh <version>` for a version before 0.7.1: the trust roots the GitHub CLI fetches for `gh attestation verify` |

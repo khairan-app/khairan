@@ -4,6 +4,7 @@
   import { router, href } from '../lib/router.svelte';
   import type { Meeting, MeetingFilter, MeetingSummary, TagCount, Upcoming } from '../lib/types';
   import { navigate } from '../lib/router.svelte';
+  import { ADD_CALENDAR } from '../lib/settingsIndex';
   import PlanDialog from '../lib/components/PlanDialog.svelte';
   import { cleanSnippet, debounce, duration, highlight, isoDate, time, upcomingDay } from '../lib/format';
   import { groupByDay } from '../lib/group';
@@ -252,6 +253,8 @@
     next();
   }
   async function connectCalendar() {
+    // Linux without GNOME's calendars: there is nothing to allow, a file or an address is added in Settings.
+    if (upcoming?.calendar === 'none') return navigate(ADD_CALENDAR);
     try {
       // Once denied, macOS never asks again: only System Settings can turn access back on.
       if (calendarDenied) await api.openPermissionSettings('calendar');
@@ -488,7 +491,7 @@
               {#if upcoming && !upcomingItems.length}
                 <p class="faint small upempty">{t('Aucune réunion à venir.')}</p>
               {/if}
-              <!-- Windows has no calendar source yet: nothing to connect. -->
+              <!-- Nothing to allow on Windows; on Linux, only when there is no calendar at all. -->
               {#if upcoming && !isWindows && upcoming.calendar !== 'granted' && !(isLinux && upcoming.calendar === 'unavailable')}
                 <button class="btn ghost sm cal" onclick={connectCalendar}><Icon name="calendar" size={13} />{calendarDenied ? t('Autoriser l’accès au calendrier dans les Réglages Système') : t('Afficher les réunions de mon calendrier')}</button>
               {/if}

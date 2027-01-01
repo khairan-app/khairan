@@ -626,7 +626,7 @@ it. How the core reads the sidecar's lines and log
   `series` (optional) is the id of the recurring series an occurrence belongs to, the
   same for all its occurrences (macOS: the event's identifier; Linux and Windows: its `UID`);
   absent for a one-off event, and from older sidecars.
-  `sources` (optional, Windows only today) says what became of each entry of `calendars.txt`:
+  `sources` (optional, Linux and Windows) says what became of each calendar file and address of this computer:
   `[{"id":"3f2a9c1b7d4e8a60","name":"Travail","state":"ok"}]`, `id` as in [§9](#calendars), `name`
   the calendar's own name (absent until read), `state` `ok | unreadable | unreachable | pending |
   refused`. Never an address nor a path. The core drops an item with another state, an `id` that
@@ -1043,12 +1043,13 @@ Same protocol; what differs:
 - **`permissions`**: no system authorization. `microphone` and `system_audio` are `granted` as
   soon as the sound server answers (`unknown` otherwise); `accessibility` is `granted` if X11
   can be reached (window titles), `unknown` otherwise; `calendar` is `granted` if a calendar
-  source exists (Evolution Data Server or `calendars.txt`), `unknown` otherwise.
+  source exists (Evolution Data Server, `calendars.txt` or `calendars-added.txt`), `unknown` otherwise (`upcoming` then says `none`).
   `request_permission` simply sends `permissions` again. `mic_denied` and
   `system_audio_denied` are never sent.
 - **`calendar_events`**: Evolution Data Server's local cache
   (`~/.cache/evolution/calendar/*/cache.db`, `~/.local/share/evolution/calendar/*/calendar.ics`)
-  and the `.ics` files or addresses listed in `<data folder>/calendars.txt`; recurrences,
+  and the `.ics` files or addresses listed in `<data folder>/calendars.txt` and `calendars-added.txt` ([§9](#calendars)), each
+  with its state in `sources`; recurrences,
   exceptions and cancellations expanded; `me` from GNOME's online accounts and `KHAIRAN_EMAIL`. When
   neither gives an address, from the secret address of a Google calendar, which holds its owner's
   (`calendar_list::owner`), if the list has those of one person only.
@@ -1058,7 +1059,7 @@ Same protocol; what differs:
   a warning in the log for an unsupported part), never extra ones. Addresses are only fetched over
   HTTPS (`webcal://` is read as `https://`), redirects included (one to `http://` is refused
   before anything is sent, with a warning in the log); a plain `http://` entry is ignored, with a warning in
-  the log that names only its host, and does not count as a calendar source for `permissions`.
+  the log that names only its host (`refused` in `sources`), and does not count as a calendar source for `permissions`.
 - **`retranscribe`**: Canary 180M Flash, languages `fr`, `en`, `es`, `de`; another language →
   recoverable `retranscribe_failed` (the live text is kept).
 - WebRTC echo cancellation on the microphone (except `room`), reference = the app's captured
@@ -2240,10 +2241,12 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
      user, at this second of the recording; `resume_meeting` only, on the user's tap */;
   space_left_s: number | null /* seconds of sound the phone has room for, when little is left */;
   writing: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null /* text of a stopped meeting being written; `speakers`: the text is there, who speaks is being told apart */ };
-type CalendarSource = { id: string; kind: "address" | "file" | "refused";
-  label: string | null /* the computer's name of an address, the file's name */;
+type CalendarSource = { id: string;
+  kind: "address" | "file" | "refused" | "list" /* Linux: calendars.txt itself, when it cannot be read */;
+  label: string | null /* the computer's name of an address, the file's name; null when neither is sure (§9), even for an entry added in Settings */;
   name: string | null /* the calendar's own name, once read */;
-  state: "ok" | "unreadable" | "unreachable" | "pending" | "refused" | null /* null: the sidecar has not said (Linux) */ };
+  state: "ok" | "unreadable" | "unreachable" | "pending" | "refused" | null /* null: the sidecar has not said */;
+  by_hand: boolean /* Linux: in the user's own calendars.txt only; `remove_calendar_source` leaves it */ };
 type AgentInfo = { id: string; name: string; support: "supported" | "experimental" | "generic";
   installed: boolean; version: string | null; error: string | null;
   capabilities: { resume_session: boolean; stream_json: boolean; read_only_files: boolean;
@@ -2548,7 +2551,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `old_app_status` | — | `OldApp \| null` `{path, running}`: macOS, Sténo 1.x's app left next to Khairan (D-015, D-019): the first `Steno.app` in `/Applications`, `~/Applications` or the folder `Khairan.app` runs from whose `Info.plist` has the top-level `CFBundleIdentifier` exactly `app.getsteno.steno` (see §9, Inputs). `running`: one of the running processes' executables is inside that bundle (`/bin/ps`), or the processes could not be listed. `null` when there is none, always on Linux and Windows, after `dismiss_old_app` during this run of the core, or after `dismiss_old_app` with `forever` (runtime key `old_app_dismissed`) |
 | `dismiss_old_app` | `forever?: boolean` | `null`: `old_app_status` answers `null` until the core restarts (« Plus tard »), or for good with `forever` (« Ne plus demander »); main window only in the app |
 | `trash_old_app` | — | `OldApp \| null`: on the user's click, moves the app `old_app_status` finds to the Trash (app: `NSFileManager trashItemAtURL`, never a deletion), unless it is running: it is then returned untouched with `running: true` (Sténo is never quit, rule 4). Returns what is left to offer, read again: `null`, or another copy. Once moved, the app also removes the login item Sténo 1.x registered (`~/Library/LaunchAgents/Steno.plist`). `khairan serve` refuses to move it (« seulement depuis l’app Khairan »); main window only in the app |
-| `upcoming` | `days?` (default 7) | `Upcoming` `{planned: Meeting[], with_notes: string[], events: UpcomingEvent[], calendar}`: planned meetings (status `planned`, `started_at` = planned time), the ids of the planned meetings that have notes (#1173, whatever their date) and calendar events (macOS, or Linux sidecar: `{id, title, start, end, all_day, location, url, notes, calendar, attendees: [{name, email, status, organizer, me}], series?, meeting_id}`); `calendar`: `granted \| denied \| unknown \| unavailable` (on Linux and Windows, `unavailable` as long as the sidecar does not announce `granted`) |
+| `upcoming` | `days?` (default 7) | `Upcoming` `{planned: Meeting[], with_notes: string[], events: UpcomingEvent[], calendar}`: planned meetings (status `planned`, `started_at` = planned time), the ids of the planned meetings that have notes (#1173, whatever their date) and calendar events (macOS, or Linux sidecar: `{id, title, start, end, all_day, location, url, notes, calendar, attendees: [{name, email, status, organizer, me}], series?, meeting_id}`); `calendar`: `granted \| denied \| unknown \| unavailable \| none` (on Linux and Windows, `unavailable` as long as the sidecar does not announce `granted`; on Linux, `none` once it has said that there is no calendar to read: the interface leads to the setting that adds one) |
 | `plan_meeting` | `title, scheduledAt` (ISO 8601), `eventId?` | planned `Meeting`; from an event: invitees (except oneself and those who declined) as participants, the invitation's description as context. Starting to listen between 30 min before and 30 min after the planned time takes up this meeting, unless the user typed another title at start (compared without dates, numbers or the call app's suffix): that starts a new meeting and the planned one stays planned |
 | `start_planned` | `id, inPerson?` | `Meeting`: starts listening to the planned meeting, even early: it takes the present time once it has started, and keeps its own when it is refused (another one is listened to, nothing to listen with) |
 | `get_participants` | `id` | `Participant[]` `{name, email, source}` (`calendar \| manual`) |
@@ -2626,7 +2629,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `wake_detect` | `text` | `WakeDetect` |
 | `wake_test_record` | `seconds?: number` (1–30, default 5) | `{ text: string }` |
 | `doctor` | — | `DoctorItem[]` |
-| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; `calendars.txt` deleted too, except on Linux ([§9](#calendars)); refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; what resists, a file that another program holds or a WAL that another process keeps from being emptied, does not keep the rest: everything else goes, then the answer is an error that names the first one, "your data is deleted, except this: …"). In the Windows app, WebView2 then forgets the pages opened, what was typed in them and the whole of their `localStorage`, where the page that asked puts the choices of display back: the answer waits for it, and is an error if it has not, once all the rest is gone. Once the data is gone, whether something else stays or not, emits `steno://data-deleted`, `steno://meetings` and `steno://memos` (without `id`) |
+| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; the calendars added in Settings deleted too: `calendars.txt`, or `calendars-added.txt` on Linux, where `calendars.txt` is the user's own and stays ([§9](#calendars)); refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; what resists, a file that another program holds or a WAL that another process keeps from being emptied, does not keep the rest: everything else goes, then the answer is an error that names the first one, "your data is deleted, except this: …"). In the Windows app, WebView2 then forgets the pages opened, what was typed in them and the whole of their `localStorage`, where the page that asked puts the choices of display back: the answer waits for it, and is an error if it has not, once all the rest is gone. Once the data is gone, whether something else stays or not, emits `steno://data-deleted`, `steno://meetings` and `steno://memos` (without `id`) |
 | `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `notes_saved` | — | `null` (app, main window: its answer to `steno://quitting`, once its open notes are saved; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/khairan.log) |
@@ -2672,9 +2675,9 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `restore_decision` | `id: number` | `null`: a decision marked as replaced stands again |
 | `link_calendar_series` | `meetingId: string, link: boolean` | `number`: links the calendar series of the meeting's recurring event to the meeting's project (refused without a series or a project, or into an archived project), and brings the series' meetings without a project into it (count returned); `link: false` unlinks it. Later occurrences join the project when they are planned from the calendar or linked to a meeting when listening starts; one that joins a confidential project becomes confidential |
 | `unlink_calendar_series` | `series: string` | `null`: the series no longer brings meetings into its project (those already in it stay) |
-| `list_calendar_sources` | — | `CalendarSource[]`: the entries of `calendars.txt` ([§9](#calendars)), in its order, never their address nor their path; reads the calendars to give their state (a few seconds at most). Main window only; refused on a phone |
-| `add_calendar_source` | `source: string` (an `https://` or `webcal://` address, or the path of a `.ics` file of this computer) | `CalendarSource[]` (no state yet). Refused, without repeating `source`: empty, `http://` or another scheme, a user name or password, a network or device path, already listed, list full. Main window only; refused on a phone |
-| `remove_calendar_source` | `id: string` | `CalendarSource[]`; an unknown `id` changes nothing. Main window only; refused on a phone |
+| `list_calendar_sources` | — | `CalendarSource[]`: the entries of `calendars.txt`, then on Linux of `calendars-added.txt` ([§9](#calendars)), in their order, never their address nor their path; reads the calendars to give their state (a few seconds at most). Main window only; refused on a phone |
+| `add_calendar_source` | `source: string` (an `https://` or `webcal://` address, or the path of a `.ics` file of this computer) | `CalendarSource[]` (no state yet). Refused, without repeating `source`: empty, `http://` or another scheme, a user name or password, a network or device path, already listed (on Linux, a line of `calendars.txt` past the 100 that are read does not count), list full. Main window only; refused on a phone |
+| `remove_calendar_source` | `id: string` | `CalendarSource[]`; an unknown `id`, or on Linux that of a line written by hand, changes nothing; on Linux, a calendar that is in both lists stays, `by_hand` now true. Main window only; refused on a phone |
 | `meeting_brief` | `meetingId?: string, eventId?: string` (one of the two) | `ProjectBrief`: what to recall before the planned meeting `meetingId`, or before the calendar event `eventId` (that of its planned meeting once there is one), no AI call. A meeting of a project, or an event of a series linked to one: as `project_brief`. Otherwise the previous meeting is the latest of the same calendar series held before it; without a series, the latest one whose invited people are exactly the same (a person as `get_person` knows them: names compared without case, accents and punctuation, merged spellings included); no invited person known, none; `same_invitees` then says so. The invited people of the meeting being prepared are its participants, as corrected by hand, plus those of its calendar event who declined (when the event is still in the calendar read; none left: nobody, and nothing to recall). Refusals are not recorded: an earlier meeting is compared by the participants it kept, so one where somebody had declined counts as a meeting without them — it can be recalled for a meeting that invites only the others, and not for one that invites everybody again. Never a planned, live or confidential meeting, nor one in the trash. `decisions` and `questions` are those of `last_meeting` (`questions` is "" when its section only says there are none, « - Aucune » and the like; a line with a question mark, the Greek one included, is a question); `actions` are every open action of all the meetings so matched, latest meeting first, without the limit of 30. Empty when there is nothing to go by |
 | `project_brief` | `id: number, meetingId?: string` | `ProjectBrief`: before a meeting of the project (`meetingId`: the planned meeting being prepared; none: the next one), no AI call. The last meeting that took place before it (not planned, not live, not confidential), its standing decisions and its summary's open questions, and the project's open actions (not from confidential meetings, up to 30) with their checks |
 | `suggest_project` | `title?: string, meetingId?: string` | `number \| null`: likely project of a meeting about to start (`title`: the call's or the one typed) or just started without a project (`meetingId`). First the latest meeting (planned ones included) with the same normalized title in a non-archived project; for a started meeting, then the habit (2 meetings or more of one project on the same weekday, within 30 minutes, from the same call app). Nothing is attached: the UI preselects it before starting, or offers it while listening. `null` for a meeting that already has a project |
@@ -4268,7 +4271,7 @@ and `crates/khairan-core/src/memo_files.rs`:
 
 The events of the computer's calendars, sent by the audio sidecar in its `calendar` answer to
 `calendar_events` ([§2](#2-khairan-audio-sidecar-protocol)): from EventKit on macOS; on Linux, from
-the local cache of Evolution Data Server and the `.ics` files and addresses of `calendars.txt`; on
+the local cache of Evolution Data Server and the `.ics` files and addresses of `calendars.txt` and `calendars-added.txt`; on
 Windows, from those files and addresses. They
 are shown in Upcoming, become planned meetings (title, notes in the context, attendees as
 participants), name the meeting of a call, and link a meeting to its event and series.
@@ -4297,17 +4300,22 @@ called by `crates/khairan-core/src/sidecar.rs` on each `calendar` event; the lin
 Single-line texts cut to their limit end with `…`. Unknown fields are ignored.
 
 What the Linux and Windows sidecars read (`crates/khairan-audio-common/src/calendar.rs`), each source with a
-bound whatever size it announces: `calendars.txt` up to 64 KB, its first 100 entries; each `.ics`
+bound whatever size it announces: each list up to 64 KB, its first 100 entries; each `.ics`
 file or address, and the events of each Evolution Data Server cache, up to 64 MB. A source over its
 bound or that is not UTF-8 is left out, with a line in the sidecar's log that names neither its
 path nor its address (once an hour per kind of source and reason); the other sources are read as
 usual. Addresses are only fetched over HTTPS, redirects included ([§2](#2-khairan-audio-sidecar-protocol), Linux);
 `webcal://` is read as `https://`.
-They are fetched in the background (one at a time on Linux, each apart on Windows, so that a slow one
+They are fetched in the background (each apart, so that a slow one
 holds no other), once read at most every 10 minutes: a `calendar_events`
 request waits at most 4 s for them, then answers with the last copy of each (none before the first
 success), so an unreachable address never makes it time out. An address is fetched by a request only:
-after a failure, by the first one once 1, 5, then 15 minutes have gone by.
+after a failure, by the first one once 1, 5, then 15 minutes have gone by. Only a regular file is opened: a folder, a named
+pipe or a device is unreadable. On Linux the files of one request are read at the same time and waited for 3 s at most together, since a mounted share may no
+longer answer: one not read by then is unreadable for this request. What its reading gives in the end is kept in memory for the next
+requests that do not get it in time either, until it is read in time, can no longer be read or leaves the list (a reading begun before that gives nothing, even if the file is
+back). So a file read too late once, and whose disk then no longer answers, keeps that last copy and the state `ok`, without an end
+to it. A file is read once at a time, and at most 200 files are, a request before included.
 
 Expanding the events is bounded too (`crates/khairan-audio-common/src/ical.rs`), as an invitation or a
 subscribed calendar is not trusted: a recurrence rule with more than 366 values in one list (`BYDAY`,
@@ -4318,22 +4326,40 @@ the earliest timed ones, and 500 attendees per event; `title`, `location`, `url`
 at 4,000 characters. Calendar requests are answered one at a time, in their order.
 
 `calendars.txt`, in the data folder, holds one entry per line; empty lines and lines that start with
-`#` are comments. On Windows and Linux the user may write it by hand, and `add_calendar_source` /
-`remove_calendar_source` write it (atomically, readable by the user only; "Delete everything"
-removes it, except on Linux, where the user's own file stays). It is the only place where a private address is kept: not the database, so no export,
+`#` are comments. On Windows the user may write it by hand, and `add_calendar_source` /
+`remove_calendar_source` write it (atomically, readable by the user only: mode 600 on Unix, whatever it was before; "Delete
+everything" removes it). On Linux it is the user's own file, which the core only reads, whatever its rights: what Settings adds is
+written in the same way in `calendars-added.txt`, beside it, which "Delete everything" removes. A calendar that both hold is that
+of Settings. These are the only places where a private address is kept: not the database, so no export,
 backup, synchronization, search, `khairan mcp` answer or agent request holds it.
 
-What the core accepts, and the Windows sidecar checks again (`crates/khairan-protocol/src/calendar_list.rs`):
+What the core accepts, and the sidecars check again (`crates/khairan-protocol/src/calendar_list.rs`):
 
 - an `https://` or `webcal://` address with a host and no user name or password;
 - on Windows, a file path that starts with a drive letter (`C:\…`) or `~\`; refused: network paths
   (`\\server\…`, `//server/…`, `\\?\UNC\…`), device paths (`\\.\…`, `\\?\…`, names such as `NUL`),
   alternate data streams, and, when read, a mapped network drive or a link that leads to the network;
 - elsewhere, an absolute path or `~/`;
-- an entry of at most 2,048 characters; a list of at most 100 entries and 64 KB.
+- an entry of at most 2,048 characters; a list of at most 100 entries (those of `calendars.txt` on Linux not counted) and 64 KB.
+
+A line written by hand on Linux is read more widely, as it always was: an address with a user name or a password is fetched, and a
+path may start from the current folder. `http://` and any other scheme are refused.
+
+No entry, written by hand or added in Settings, gives back more than the computer's name of an address or the name of a file, and
+nothing when it is neither for sure, since a badly written user name or password may have been cut (`label` is then null):
+
+- a `\`, a blank or a control character anywhere in the address, a `%` in the computer's name, a port that is none, or several `@`
+  before the first `/`, `?` or `#`;
+- an `@` after that, unless there is none before and the computer's name is a domain name without a port (a dot at least, a last part
+  of letters): `https://mail.example.org/owa/calendar/…@example.org/…` gives `mail.example.org`;
+- a `%40` after that, when a port or a user name comes before.
+
+The sites of Google and Outlook are known, with or without the port 443: an `@` changes nothing for them.
 
 An entry's `id` is the first 8 bytes, in hexadecimal, of the SHA-256 of the entry, `webcal://`
-written `https://`. Entries with the same `id` are one calendar, listed once and removed together.
+written `https://`. Entries with the same `id` are one calendar, listed once.
+`remove_calendar_source` takes all of them out of the list that Settings writes. On Linux, those of `calendars.txt` stay, as
+the user wrote them: a calendar that was in both lists is then listed as written by hand, and still read.
 
 ### Agent outputs
 
