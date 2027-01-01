@@ -87,8 +87,8 @@ D-008).
   runs, where the location is known and stable. Only regular files that are unambiguously one of
   these runs go: the session id Sténo recorded, or the run folder recorded as the working
   directory (sessions whose id Sténo no longer knows: a project change forgets them, Codex never
-  reports the summary's). Symbolic links are neither followed nor removed; a failure is logged and
-  never fails the deletion.
+  reports the summary's). Symbolic links are neither followed nor removed. A session that another
+  program holds stays, and the others go: it is logged, and "Delete all data" says where it is.
 
   | Adapter | What its CLI keeps | Removed |
   |---|---|---|

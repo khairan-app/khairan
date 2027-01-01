@@ -778,8 +778,12 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "set_confidential" => ok(core.set_confidential(&a.s("id")?, a.get("on")?).map_err(e)?),
         "get_meeting_audio" => ok(core.meeting_audio(&a.s("id")?).map_err(e)?),
         "set_keep_audio" => ok(core.set_keep_audio(&a.s("id")?, a.get("on")?).map_err(e)?),
-        "delete_meeting" => ok(core.delete_meeting(&a.s("id")?).map_err(e)?),
-        // Bulk deletion: ids bounded and checked as they are read; removing folders is blocking work.
+        // Removing folders is blocking work: what another program holds there is waited for. Bulk deletion: ids bounded and checked
+        // as they are read.
+        "delete_meeting" => {
+            let (c, id) = (core.clone(), a.s("id")?);
+            ok(blocking(move || c.delete_meeting(&id)).await?.map_err(e)?)
+        }
         "preview_delete_meetings" => {
             let (c, ids) = (core.clone(), a.ids("ids", crate::core::checked_meeting_ids)?);
             ok(blocking(move || c.preview_delete_meetings(&ids)).await?.map_err(e)?)
@@ -1142,8 +1146,9 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "set_project_archived" => ok(core.set_project_archived(a.get("id")?, a.get("on")?).map_err(e)?),
         "delete_project" => {
+            let (c, id) = (core.clone(), a.get("id")?);
             let (with, trash) = (a.opt("deleteMeetings")?.unwrap_or(false), a.opt("trashMeetings")?.unwrap_or(false));
-            ok(core.delete_project_with(a.get("id")?, with, trash).map_err(e)?)
+            ok(blocking(move || c.delete_project_with(id, with, trash)).await?.map_err(e)?)
         }
         "preview_delete_projects" => {
             let (c, ids, with) = (core.clone(), a.ids("ids", crate::core::checked_project_ids)?, a.opt("deleteMeetings")?.unwrap_or(false));
@@ -1664,28 +1669,30 @@ mod tests {
         assert!(core.memo(a).is_err() && core.memo(c).is_ok());
     }
 
+    fn meeting(id: &str, status: &str) -> crate::model::Meeting {
+        crate::model::Meeting {
+            id: id.into(),
+            title: Some(format!("Revue {id}")),
+            title_source: Some("user".into()),
+            started_at: "2026-11-24T10:00:00+01:00".into(),
+            ended_at: None,
+            status: status.into(),
+            confidential: false,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: None,
+            project_id: None,
+        }
+    }
+
     /// Bulk deletion through the API: the ids are bounded and checked as they are read (an invalid
     /// argument, nothing deleted), the preview deletes nothing, `deleteMeetings` is read.
     #[tokio::test]
     async fn bulk_deletion_reads_bounded_ids() {
         let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
         for (id, status) in [("m1", "done"), ("m2", "done"), ("live", "live")] {
-            core.db()
-                .insert_meeting(&crate::model::Meeting {
-                    id: id.into(),
-                    title: Some(format!("Revue {id}")),
-                    title_source: Some("user".into()),
-                    started_at: "2026-11-24T10:00:00+01:00".into(),
-                    ended_at: None,
-                    status: status.into(),
-                    confidential: false,
-                    agent_provider: None,
-                    agent_session_id: None,
-                    correlation: None,
-                    call_app: None,
-                    project_id: None,
-                })
-                .unwrap();
+            core.db().insert_meeting(&meeting(id, status)).unwrap();
         }
         let too_many: Vec<String> = (0..=crate::core::MAX_BULK_IDS).map(|i| format!("m{i}")).collect();
         for (cmd, args) in [
@@ -1740,6 +1747,29 @@ mod tests {
         let out = dispatch(&core, "delete_projects", json!({ "ids": [p] })).await.unwrap();
         assert_eq!(out, json!({ "deleted": [p], "skipped": [], "meetings": 1 }), "detached by default");
         assert_eq!(core.db().get_meeting("live").unwrap().unwrap().project_id, None);
+    }
+
+    /// What another program holds in the folder of a meeting is waited for, three seconds at most: not on a thread of the runtime,
+    /// where the other requests would wait too. Each thread of a test has folders of its own, so that those of this one stay.
+    #[tokio::test]
+    async fn no_folder_is_removed_on_a_thread_of_the_runtime() {
+        let core = Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let run = crate::paths::runs_dir().join("m1");
+        std::fs::create_dir_all(&run).unwrap();
+        for command in ["delete_meeting", "delete_meetings", "delete_project", "delete_projects", "delete_all_data"] {
+            let p = core.create_project("Nova").unwrap().project.id;
+            core.db().insert_meeting(&crate::model::Meeting { project_id: Some(p), ..meeting("m1", "done") }).unwrap();
+            let args = match command {
+                "delete_meeting" => json!({ "id": "m1" }),
+                "delete_meetings" => json!({ "ids": ["m1"] }),
+                "delete_project" => json!({ "id": p, "deleteMeetings": true }),
+                "delete_projects" => json!({ "ids": [p], "deleteMeetings": true }),
+                _ => Value::Null,
+            };
+            dispatch(&core, command, args).await.unwrap();
+            assert!(core.db().get_meeting("m1").unwrap().is_none(), "{command}");
+            assert!(run.exists(), "{command}");
+        }
     }
 
     /// The arguments `types.ts` types as `ShareSelection` are not serialized by a core type, so

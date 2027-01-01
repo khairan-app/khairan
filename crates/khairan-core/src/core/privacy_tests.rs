@@ -1219,6 +1219,108 @@ fn deleting_everything_tells_the_windows() {
     assert!(sent.contains(&("steno://data-deleted", serde_json::Value::Null)), "{sent:?}");
 }
 
+/// What a program holds does not keep the rest, and is told: the folders of the meetings (their names hold a title), the recordings,
+/// the files of the notes and the voices.
+#[test]
+fn deleting_everything_goes_on_after_what_resists() {
+    let voices = crate::paths::home().join("voices");
+    let roots = [crate::paths::runs_dir(), crate::paths::cache_dir(), crate::paths::audio_dir(), crate::paths::files_dir(), voices];
+    // The system gives the folders in an order of its own.
+    let others: Vec<_> = (1..=20).map(|day| format!("2026-11-{day:02}-0930-verger")).collect();
+    for resisting in &roots {
+        let core = core();
+        let held = resisting.join("2026-12-01-1400-pressoir");
+        for folder in roots.iter().flat_map(|root| others.iter().map(|other| root.join(other))).chain([held.clone()]) {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("said"), "Le verger ouvrira ses portes au printemps").unwrap();
+        }
+        let kept = crate::paths::Kept::new(&held.join("said"));
+        let mut events = core.subscribe();
+        let error = format!("{:#}", core.delete_all_data().unwrap_err());
+        assert!(error.starts_with("vos données sont supprimées, sauf ceci: impossible d'effacer "), "{error}");
+        // The file itself: the user looks for the program that holds it.
+        assert!(error.contains(&held.join("said").display().to_string()), "{error}");
+        for root in &roots {
+            let left: Vec<_> = std::fs::read_dir(root).into_iter().flatten().map(|entry| entry.unwrap().path()).collect();
+            assert_eq!(left, if root == resisting { vec![held.clone()] } else { vec![] });
+        }
+        let sent: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).filter_map(|e| e.to_wire()).collect();
+        assert!(sent.contains(&("steno://data-deleted", serde_json::Value::Null)), "{sent:?}");
+        drop(kept);
+        core.delete_all_data().unwrap();
+        assert!(!held.exists());
+    }
+}
+
+/// A log that nobody may write in: the others are emptied, and the user is told which one stays.
+#[test]
+fn deleting_everything_names_the_log_that_stays() {
+    crate::paths::ensure_dirs().unwrap();
+    let logs = ["khairan.log", "khairan.log.1", "update.log"].map(|name| crate::paths::logs_dir().join(name));
+    for log in &logs {
+        std::fs::write(log, "Le verger ouvrira ses portes au printemps").unwrap();
+    }
+    let mut closed = std::fs::metadata(&logs[1]).unwrap().permissions();
+    closed.set_readonly(true);
+    std::fs::set_permissions(&logs[1], closed).unwrap();
+    let error = format!("{:#}", core().delete_all_data().unwrap_err());
+    let told = format!("vos données sont supprimées, sauf ceci: impossible de vider les journaux ({}): ", logs[1].display());
+    assert!(error.starts_with(&told), "{error}");
+    assert_eq!(logs.map(|log| std::fs::read(log).unwrap().is_empty()), [true, false, true]);
+}
+
+/// A log and the calendars that another program reads at that moment, such as an antivirus: they go once it lets go of them.
+#[cfg(windows)]
+#[test]
+fn deleting_everything_waits_for_the_logs_and_the_calendars() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const TO_READ: u32 = 1;
+    crate::paths::ensure_dirs().unwrap();
+    let (log, calendars) = (crate::paths::logs_dir().join("khairan.log"), crate::paths::home().join("calendars.txt"));
+    let held = [&log, &calendars].map(|file| {
+        std::fs::write(file, "Le verger ouvrira ses portes au printemps").unwrap();
+        std::fs::OpenOptions::new().read(true).share_mode(TO_READ).open(file).unwrap()
+    });
+    let reader = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+    });
+    core().delete_all_data().unwrap();
+    reader.join().unwrap();
+    assert!(std::fs::read(&log).unwrap().is_empty() && !calendars.exists());
+}
+
+/// A session that an agent keeps in its own history and that another program holds: the others go, and the user is told where it is,
+/// since nothing of Khairan's leads to it any more.
+#[test]
+fn deleting_everything_tells_of_a_session_that_stays() {
+    let run = crate::paths::runs_dir().join("_global");
+    std::fs::create_dir_all(&run).unwrap();
+    let name: String = run.to_str().unwrap().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    // With the system's own separators, as the user reads it.
+    let home = |path: &str| path.split('/').fold(crate::paths::home(), |folder, name| folder.join(name));
+    let logs = [
+        ("Claude Code", home(&format!("claude-config/projects/{name}/s-1.jsonl"))),
+        ("Codex", home("codex-home/sessions/2026/12/01/rollout-2026-12-01T09-30-00-t-1.jsonl")),
+        ("Codex", home("codex-home/sessions/2026/12/02/rollout-2026-12-02T09-30-00-t-2.jsonl")),
+    ];
+    let cwd = serde_json::json!({ "type": "session_meta", "cwd": run, "payload": { "cwd": run } });
+    for (agent, held) in &logs {
+        std::fs::create_dir_all(&run).unwrap();
+        for (_, log) in &logs {
+            std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+            std::fs::write(log, format!("{cwd}\n")).unwrap();
+        }
+        let kept = crate::paths::Kept::new(held);
+        let error = format!("{:#}", core().delete_all_data().unwrap_err());
+        let told = format!("vos données sont supprimées, sauf ceci: impossible d'effacer une session de {agent} ({}): ", held.display());
+        assert!(error.starts_with(&told), "{error}");
+        drop(kept);
+        assert_eq!(logs.iter().filter(|(_, log)| log.exists()).map(|(_, log)| log).collect::<Vec<_>>(), [held]);
+        std::fs::remove_file(held).unwrap();
+    }
+}
+
 /// Deleting a meeting, a project with its meetings, or everything, removes what the agent CLIs kept
 /// of their runs in their own history, and nothing else.
 #[test]

@@ -140,10 +140,11 @@ pub(crate) fn set_keep_audio(window: tauri::WebviewWindow, st: State<'_, AppStat
     st.core.set_keep_audio(&id, on).map_err(er)
 }
 
-#[tauri::command(async)]
-pub(crate) fn delete_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<()> {
+#[tauri::command]
+pub(crate) async fn delete_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<()> {
     main_window_only(&window)?;
-    st.core.delete_meeting(&id).map_err(er)
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.delete_meeting(&id)).await.map_err(|e| e.to_string())?.map_err(er)
 }
 
 /// Moves a meeting to the 30-day trash (#1258).

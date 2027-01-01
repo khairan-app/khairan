@@ -201,8 +201,5 @@ impl Store<'_> {
 }
 
 fn remove_dir(dir: &Path) -> Result<()> {
-    match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
-    }
+    crate::paths::remove_folder(dir).map_err(|stays| stays.context("impossible d'effacer {}"))
 }

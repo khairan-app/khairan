@@ -959,6 +959,8 @@ static TABLE: &[(&str, &str)] = &[
         "la base est ouverte par un autre programme : fermez-le puis relancez « Tout supprimer »",
         "the database is open in another program: close it, then run “Delete everything” again",
     ),
+    ("vos données sont supprimées, sauf ceci", "your data is deleted, except this"),
+    ("impossible d'effacer une session de {} ({})", "cannot erase a session of {} ({})"),
     ("impossible d'effacer les sauvegardes ({})", "cannot erase the backups ({})"),
     ("impossible de vider les journaux ({})", "cannot empty the logs ({})"),
     // ------------------------------------------------------------ permissions.rs
@@ -1015,7 +1017,7 @@ static TABLE: &[(&str, &str)] = &[
     ("ce calendrier est déjà dans la liste", "this calendar is already in the list"),
     ("la liste des calendriers est pleine : retirez-en un", "the list of calendars is full: remove one"),
     ("les calendriers se gèrent sur l'ordinateur", "calendars are managed on the computer"),
-    ("impossible d'effacer la liste des calendriers", "the list of calendars could not be erased"),
+    ("impossible d'effacer la liste des calendriers ({})", "the list of calendars could not be erased ({})"),
     ("date prévue invalide (ISO 8601 attendu)", "invalid scheduled date (ISO 8601 expected)"),
     ("l'agent n'a proposé aucune question", "the agent suggested no questions"),
     ("aucune réponse", "no answer"),

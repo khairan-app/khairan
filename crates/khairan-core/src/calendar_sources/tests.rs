@@ -104,6 +104,24 @@ fn delete_everything_removes_the_calendars_of_settings_and_keeps_the_list_a_linu
     }
 }
 
+/// A list that another program keeps does not keep the copy that an interrupted write left, and the user is told where it is.
+#[cfg(windows)]
+#[test]
+fn deleting_everything_names_the_list_that_stays_and_removes_its_copy() {
+    crate::paths::ensure_dirs().unwrap();
+    let copy = list_file().with_extension("txt.new");
+    for file in [list_file(), copy.clone()] {
+        std::fs::write(file, format!("{ADDRESS}\n")).unwrap();
+    }
+    let kept = crate::paths::Kept::new(&list_file());
+    let error = format!("{:#}", core_on(DeviceKind::Computer).delete_all_data().unwrap_err());
+    let told =
+        format!("vos données sont supprimées, sauf ceci: impossible d'effacer la liste des calendriers ({}): ", list_file().display());
+    assert!(error.starts_with(&told), "{error}");
+    assert!(list_file().exists() && !copy.exists());
+    drop(kept);
+}
+
 #[test]
 fn a_write_that_fails_half_way_leaves_no_copy_of_the_addresses() {
     crate::paths::ensure_dirs().unwrap();

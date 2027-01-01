@@ -1256,12 +1256,14 @@ pub trait AgentAdapter: Send + Sync {
     // `run` strips from this value and `khairan doctor` reports on the same one.
     fn api_keys(&self) -> ApiKeys;
     // Deleted meetings: removes what the CLI kept of these runs in its own session history
-    // (best effort, never fails, returns how many sessions were removed). Default: nothing.
-    fn forget_sessions(&self, runs: &[RunTrace]) -> usize { 0 }
+    // (best effort: how many sessions were removed, and the first that stays). Default: nothing.
+    fn forget_sessions(&self, runs: &[RunTrace]) -> Forgotten { Forgotten::default() }
 }
 
 pub struct RunTrace { pub run_dir: PathBuf,                      // runs/<meeting>, still on disk
                       pub session: Option<(String, String)> }    // (agent id, session id) Sténo recorded
+pub struct Forgotten { pub removed: usize, pub stays: Option<Stays> }
+pub struct Stays { pub path: PathBuf, pub why: io::Error }       // the first file that stays, and why
 
 pub struct Capabilities {
     pub resume_session: bool,   // resumes a session by id
@@ -1334,8 +1336,10 @@ or delay; none further than 8 days). The `custom` command's failures are never c
 meetings are deleted: a meeting, a project with its meetings, "Delete all data" (every run folder,
 `_global` included). An adapter only removes, inside its CLI's own session folder, regular files
 that are unambiguously one of these runs: the session id Sténo recorded, or the run folder the
-CLI recorded as its working directory. It never follows nor removes a symbolic link. Covered:
-Claude Code and Codex (see `docs/adapters.md`).
+CLI recorded as its working directory. It never follows nor removes a symbolic link. A session that
+another program holds is tried again for three seconds, then stays, and the others go: "Delete all
+data" says where it is, the other deletions write it in the log. Covered: Claude Code and Codex
+(see `docs/adapters.md`).
 
 Security rule: if `capabilities().tool_deny_list == false`, this adapter's connectors are
 stored with `write_blockable = 0` and cannot be enabled; the core also refuses to pass them in
@@ -2622,7 +2626,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `wake_detect` | `text` | `WakeDetect` |
 | `wake_test_record` | `seconds?: number` (1–30, default 5) | `{ text: string }` |
 | `doctor` | — | `DoctorItem[]` |
-| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; `calendars.txt` deleted too, except on Linux ([§9](#calendars)); refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). In the Windows app, WebView2 then forgets the pages opened, what was typed in them and the whole of their `localStorage`, where the page that asked puts the choices of display back: the answer waits for it, and is an error if it has not, once all the rest is gone. Emits `steno://meetings` and `steno://memos` (without `id`) |
+| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; `calendars.txt` deleted too, except on Linux ([§9](#calendars)); refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; what resists, a file that another program holds or a WAL that another process keeps from being emptied, does not keep the rest: everything else goes, then the answer is an error that names the first one, "your data is deleted, except this: …"). In the Windows app, WebView2 then forgets the pages opened, what was typed in them and the whole of their `localStorage`, where the page that asked puts the choices of display back: the answer waits for it, and is an error if it has not, once all the rest is gone. Once the data is gone, whether something else stays or not, emits `steno://data-deleted`, `steno://meetings` and `steno://memos` (without `id`) |
 | `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `notes_saved` | — | `null` (app, main window: its answer to `steno://quitting`, once its open notes are saved; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/khairan.log) |

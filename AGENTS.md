@@ -225,6 +225,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   as another path. One that is shown, kept or given to the agent comes from `khairan_core::paths::real_path`.
 - Windows: nobody renames a file that another program holds, and an antivirus, a backup or the client of an online drive looks at the
   one that was just written. In the core, `paths::rename` tries again until it lets go: never a bare `std::fs::rename` after a write.
+- Windows: nor does anybody remove such a file, and `std::fs::remove_dir_all` then leaves all that comes after it too. In the core, what the user
+  erases goes through `paths::remove_folder` or `paths::remove_file`: the rest goes, and they say which file stays. They wait for it, three seconds
+  at most: never call them on a thread of the async runtime (`blocking` in `api.rs`).
 - Windows: `Instant` goes on while the computer sleeps, as it does not on macOS and Linux: a night with the lid closed would be ten hours of
   a meeting, or the end of the time given to an agent. What stops with the computer is measured with `khairan_protocol::clock::now`, and
   limited with `khairan_core::time_limit`.

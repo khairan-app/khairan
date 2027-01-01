@@ -17,6 +17,7 @@ pub(crate) mod process;
 mod sessions;
 pub mod skill;
 
+use crate::paths::Stays;
 use crate::policy::ReadOnlyPolicy;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -36,7 +37,7 @@ pub(crate) use gemini::Gemini;
 pub(crate) use grok::Grok;
 pub(crate) use local::{CutOff as LocalCutOff, Local, TooLong as LocalTooLong, reserve as reserve_local};
 pub(crate) use opencode::OpenCode;
-pub(crate) use sessions::{RunTrace, valid_session_id};
+pub(crate) use sessions::{Forgotten, RunTrace, valid_session_id};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -240,10 +241,10 @@ pub(crate) trait AgentAdapter: Send + Sync {
     /// them with [`strip_env`] from this value, and `steno doctor` reports on the same one.
     fn api_keys(&self) -> ApiKeys;
     /// Removes what the CLI kept of these runs in its own session history, where its location is
-    /// known: only files that are unambiguously one of them (see `sessions`). Best effort, never
-    /// fails; returns how many sessions were removed. Default: nothing kept, or not covered.
-    fn forget_sessions(&self, _runs: &[RunTrace]) -> usize {
-        0
+    /// known: only files that are unambiguously one of them (see `sessions`). Returns how many
+    /// sessions were removed, and one that stays. Default: nothing kept, or not covered.
+    fn forget_sessions(&self, _runs: &[RunTrace]) -> Forgotten {
+        Forgotten::default()
     }
 }
 
@@ -325,18 +326,28 @@ async fn join_all<T>(futures: Vec<BoxedFuture<'_, T>>) -> Vec<T> {
 
 /// Removes what every agent CLI kept of these runs (deleted meetings), whichever agent ran them:
 /// the agent may have changed since. Call it while the run folders still exist.
-pub(crate) fn forget_sessions(runs: &[RunTrace]) {
+///
+/// # Errors
+///
+/// A session that stays: the others are removed all the same.
+pub(crate) fn forget_sessions(runs: &[RunTrace]) -> Result<()> {
+    let mut told = Ok(());
     if runs.is_empty() {
-        return;
+        return told;
     }
     for id in ALL_IDS {
         if let Some(a) = adapter_for(id, "") {
-            let n = a.forget_sessions(runs);
-            if n > 0 {
-                tracing::info!("{}: {n} session(s) of deleted meetings removed from its history", a.display_name());
+            let Forgotten { removed, stays } = a.forget_sessions(runs);
+            if removed > 0 {
+                tracing::info!("{}: {removed} session(s) of deleted meetings removed from its history", a.display_name());
+            }
+            if let Some(Stays { path, why }) = stays {
+                let what = format!("impossible d'effacer une session de {} ({})", a.display_name(), path.display());
+                told = told.and(Err(anyhow::Error::new(why).context(what)));
             }
         }
     }
+    told
 }
 
 /// Prépare le dossier d'exécution : dossier, consignes, politique.
