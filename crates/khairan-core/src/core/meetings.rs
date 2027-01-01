@@ -649,8 +649,8 @@ pub(super) struct Document {
 
 /// Removes a folder of a meeting that is no longer in the database. What resists stays there, and the log says so.
 fn remove_leftover(dir: &std::path::Path) {
-    if let Err(e) = crate::paths::remove_folder(dir) {
-        tracing::warn!("the folder of a deleted meeting stays ({}): {e}", dir.display());
+    if let Err(stays) = crate::paths::remove_folder(dir) {
+        tracing::warn!("the folder of a deleted meeting stays ({}): {}", stays.path.display(), stays.why);
     }
 }
 

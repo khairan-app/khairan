@@ -117,6 +117,7 @@ use crate::db::{Db, Drainer};
 use crate::events::{CoreEvent, LiveState};
 use crate::live::{LiveCmd, LiveHandle, SidecarSpec};
 use crate::model::*;
+use crate::paths::{Stays, gone};
 use crate::prompts::Sources;
 use crate::settings::{SHORTCUT_IDS, Settings, ShortcutKind, parse_shortcut, shortcut_label};
 use anyhow::{Context, Result, bail};
@@ -898,7 +899,8 @@ impl Core {
         let suggestions = self.inner.db.delete_runtime(projects::DISMISSED_KEY);
         let files = erase_backups_and_logs();
         let voices = self.inner.erase_voices();
-        let calendars = crate::calendar_sources::erase(std::env::consts::OS).context("impossible d'effacer la liste des calendriers");
+        let calendars = crate::calendar_sources::erase(std::env::consts::OS)
+            .map_err(|stays| stays.context("impossible d'effacer la liste des calendriers ({})"));
         crate::calendar_sources::forget_events(&self.inner);
         let _ = crate::paths::ensure_dirs();
         // Deleted rows stay in the free pages of the database file until they are rewritten.
@@ -940,39 +942,40 @@ impl Core {
 /// files (they name meetings). A log file is truncated rather than removed: the app keeps
 /// `khairan.log` open in append mode and would go on writing to a removed file nobody can read.
 fn erase_backups_and_logs() -> Result<()> {
-    let (backups, logs) = (crate::paths::backups_dir(), crate::paths::logs_dir());
-    let erased =
-        crate::paths::remove_folder(&backups).with_context(|| format!("impossible d'effacer les sauvegardes ({})", backups.display()));
-    erased.and(empty_logs(&logs).with_context(|| format!("impossible de vider les journaux ({})", logs.display())))
+    let backups = crate::paths::remove_folder(&crate::paths::backups_dir())
+        .map_err(|stays| stays.context("impossible d'effacer les sauvegardes ({})"));
+    let logs = crate::paths::while_held(|| empty_logs(&crate::paths::logs_dir()))
+        .map_err(|stays| stays.context("impossible de vider les journaux ({})"));
+    backups.and(logs)
 }
 
 /// Empties every log file that can be, whatever happens to another one.
-fn empty_logs(logs: &std::path::Path) -> std::io::Result<()> {
-    let entries = match std::fs::read_dir(logs) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        entries => entries?,
-    };
+fn empty_logs(logs: &std::path::Path) -> std::result::Result<(), Stays> {
     let empty = |entry: std::fs::DirEntry| {
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            crate::paths::remove_folder(&entry.path())
-        } else if kind.is_file() {
-            std::fs::OpenOptions::new().write(true).open(entry.path())?.set_len(0)
-        } else {
+        let path = entry.path();
+        let emptied = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => return crate::paths::remove_folder(&path),
+            Ok(kind) if kind.is_file() => std::fs::OpenOptions::new().write(true).open(&path).and_then(|log| log.set_len(0)),
             // A link is removed, never followed.
-            std::fs::remove_file(entry.path())
-        }
+            Ok(_) => std::fs::remove_file(&path),
+            Err(e) => Err(e),
+        };
+        gone(&path, emptied)
+    };
+    let entries = match std::fs::read_dir(logs) {
+        Ok(entries) => entries,
+        Err(e) => return gone(logs, Err(e)),
     };
     let mut told = Ok(());
     for entry in entries {
-        told = told.and(crate::paths::gone(entry.and_then(empty)));
+        told = told.and(entry.map_or_else(|e| gone(logs, Err(e)), empty));
     }
     told
 }
 
 /// "Delete everything": removes a folder of Khairan's own, and says so when something stays in it.
 fn erase(dir: &std::path::Path) -> Result<()> {
-    crate::paths::remove_folder(dir).with_context(|| format!("impossible d'effacer {}", dir.display()))
+    crate::paths::remove_folder(dir).map_err(|stays| stays.context("impossible d'effacer {}"))
 }
 
 /// Longest UI error message written to the log, in characters.

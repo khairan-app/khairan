@@ -17,6 +17,7 @@ pub(crate) mod process;
 mod sessions;
 pub mod skill;
 
+use crate::paths::Stays;
 use crate::policy::ReadOnlyPolicy;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -340,9 +341,9 @@ pub(crate) fn forget_sessions(runs: &[RunTrace]) -> Result<()> {
             if removed > 0 {
                 tracing::info!("{}: {removed} session(s) of deleted meetings removed from its history", a.display_name());
             }
-            if let Some((path, e)) = stays {
+            if let Some(Stays { path, why }) = stays {
                 let what = format!("impossible d'effacer une session de {} ({})", a.display_name(), path.display());
-                told = told.and(Err(anyhow::Error::new(e).context(what)));
+                told = told.and(Err(anyhow::Error::new(why).context(what)));
             }
         }
     }

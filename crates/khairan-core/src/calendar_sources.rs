@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use crate::core::{Core, DeviceKind};
 use crate::live::LiveCmd;
+use crate::paths::Stays;
 
 /// One calendar of the list, as the interface shows it: never its address or its path.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -153,16 +154,10 @@ pub(crate) fn names_a_removed_calendar(said: &[CalendarSourceStatus]) -> bool {
 
 /// Forgets every calendar ("Delete everything"), private addresses being secrets. On Linux (`os`, as `std::env::consts::OS`) the
 /// list stays: the user writes it by hand, and Settings does not show it. A copy left by an interrupted write goes everywhere.
-pub(crate) fn erase(os: &str) -> std::io::Result<()> {
+pub(crate) fn erase(os: &str) -> std::result::Result<(), Stays> {
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let list = (os != "linux").then(list_file);
-    for file in list.into_iter().chain([list_file().with_extension("txt.new")]) {
-        match std::fs::remove_file(file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-    }
-    Ok(())
+    let list = if os == "linux" { Ok(()) } else { crate::paths::remove_file(&list_file()) };
+    list.and(crate::paths::remove_file(&list_file().with_extension("txt.new")))
 }
 
 /// Forgets the events read so far, and those of a request not answered yet (`live::calendar`).

@@ -2,7 +2,7 @@
 //! readable by the user only. Nothing they hold is ever logged.
 
 use crate::inbound::voices_file::{FORMAT, PeopleFile, Person, ReadError, Waiting, WaitingFile, read_people, read_waiting};
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -201,5 +201,5 @@ impl Store<'_> {
 }
 
 fn remove_dir(dir: &Path) -> Result<()> {
-    crate::paths::remove_folder(dir).with_context(|| format!("impossible d'effacer {}", dir.display()))
+    crate::paths::remove_folder(dir).map_err(|stays| stays.context("impossible d'effacer {}"))
 }

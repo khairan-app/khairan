@@ -1177,7 +1177,8 @@ fn deleting_everything_goes_on_after_what_resists() {
         let mut events = core.subscribe();
         let error = format!("{:#}", core.delete_all_data().unwrap_err());
         assert!(error.starts_with("vos données sont supprimées, sauf ceci: impossible d'effacer "), "{error}");
-        assert!(error.contains(&resisting.display().to_string()), "{error}");
+        // The file itself: the user looks for the program that holds it.
+        assert!(error.contains(&held.join("said").display().to_string()), "{error}");
         for root in &roots {
             let left: Vec<_> = std::fs::read_dir(root).into_iter().flatten().map(|entry| entry.unwrap().path()).collect();
             assert_eq!(left, if root == resisting { vec![held.clone()] } else { vec![] });
@@ -1188,6 +1189,44 @@ fn deleting_everything_goes_on_after_what_resists() {
         core.delete_all_data().unwrap();
         assert!(!held.exists());
     }
+}
+
+/// A log that nobody may write in: the others are emptied, and the user is told which one stays.
+#[test]
+fn deleting_everything_names_the_log_that_stays() {
+    crate::paths::ensure_dirs().unwrap();
+    let logs = ["khairan.log", "khairan.log.1", "update.log"].map(|name| crate::paths::logs_dir().join(name));
+    for log in &logs {
+        std::fs::write(log, "Le verger ouvrira ses portes au printemps").unwrap();
+    }
+    let mut closed = std::fs::metadata(&logs[1]).unwrap().permissions();
+    closed.set_readonly(true);
+    std::fs::set_permissions(&logs[1], closed).unwrap();
+    let error = format!("{:#}", core().delete_all_data().unwrap_err());
+    let told = format!("vos données sont supprimées, sauf ceci: impossible de vider les journaux ({}): ", logs[1].display());
+    assert!(error.starts_with(&told), "{error}");
+    assert_eq!(logs.map(|log| std::fs::read(log).unwrap().is_empty()), [true, false, true]);
+}
+
+/// A log and the calendars that another program reads at that moment, such as an antivirus: they go once it lets go of them.
+#[cfg(windows)]
+#[test]
+fn deleting_everything_waits_for_the_logs_and_the_calendars() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const TO_READ: u32 = 1;
+    crate::paths::ensure_dirs().unwrap();
+    let (log, calendars) = (crate::paths::logs_dir().join("khairan.log"), crate::paths::home().join("calendars.txt"));
+    let held = [&log, &calendars].map(|file| {
+        std::fs::write(file, "Le verger ouvrira ses portes au printemps").unwrap();
+        std::fs::OpenOptions::new().read(true).share_mode(TO_READ).open(file).unwrap()
+    });
+    let reader = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+    });
+    core().delete_all_data().unwrap();
+    reader.join().unwrap();
+    assert!(std::fs::read(&log).unwrap().is_empty() && !calendars.exists());
 }
 
 /// A session that an agent keeps in its own history and that another program holds: the others go, and the user is told where it is,

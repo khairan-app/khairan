@@ -7,6 +7,7 @@
 //! followed nor removed. What stays is logged, and told when everything is deleted ([`Forgotten`]):
 //! deleting a meeting does not depend on it.
 
+use crate::paths::{self, Stays};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
@@ -57,8 +58,8 @@ pub(crate) fn valid_session_id(id: &str) -> bool {
 pub(crate) struct Forgotten {
     /// How many were removed.
     pub removed: usize,
-    /// The first file or folder that stays, and why.
-    pub stays: Option<(PathBuf, std::io::Error)>,
+    /// The first file or folder that stays.
+    pub stays: Option<Stays>,
 }
 
 impl Forgotten {
@@ -70,21 +71,21 @@ impl Forgotten {
             return;
         }
         // What is held for a moment only is waited for once: there may be hundreds of sessions.
-        let removed = if self.stays.is_none() { crate::paths::remove_file(file) } else { std::fs::remove_file(file) };
-        if let Err(e) = crate::paths::gone(removed) {
-            return self.keep(file, e);
+        let removed = if self.stays.is_none() { paths::remove_file(file) } else { paths::gone(file, std::fs::remove_file(file)) };
+        if let Err(stays) = removed {
+            return self.keep(stays);
         }
         self.removed += 1;
         if let Some(folder) = folder.filter(|folder| found(folder).is_some_and(|m| m.is_dir()))
-            && let Err(e) = crate::paths::remove_folder(folder)
+            && let Err(stays) = paths::remove_folder(folder)
         {
-            self.keep(folder, e);
+            self.keep(stays);
         }
     }
 
-    fn keep(&mut self, path: &Path, e: std::io::Error) {
-        tracing::warn!("agent session not removed ({}): {e}", path.display());
-        self.stays.get_or_insert((path.to_path_buf(), e));
+    fn keep(&mut self, stays: Stays) {
+        tracing::warn!("agent session not removed ({}): {}", stays.path.display(), stays.why);
+        self.stays.get_or_insert(stays);
     }
 }
 

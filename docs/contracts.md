@@ -1262,8 +1262,8 @@ pub trait AgentAdapter: Send + Sync {
 
 pub struct RunTrace { pub run_dir: PathBuf,                      // runs/<meeting>, still on disk
                       pub session: Option<(String, String)> }    // (agent id, session id) Sténo recorded
-pub struct Forgotten { pub removed: usize,
-                       pub stays: Option<(PathBuf, io::Error)> } // the first file that stays, and why
+pub struct Forgotten { pub removed: usize, pub stays: Option<Stays> }
+pub struct Stays { pub path: PathBuf, pub why: io::Error }       // the first file that stays, and why
 
 pub struct Capabilities {
     pub resume_session: bool,   // resumes a session by id
