@@ -66,11 +66,10 @@ pub(crate) fn remove_file(path: &Path) -> bool {
     }
 }
 
-/// Removes `path` and its content if it is a directory (never a link: `remove_dir_all` does not
-/// follow the links it meets inside either).
+/// Removes `path` and its content if it is a directory (never a link: those met inside are not followed either).
 pub(crate) fn remove_dir(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_dir() => match std::fs::remove_dir_all(path) {
+        Ok(m) if m.file_type().is_dir() => match crate::paths::remove_folder(path) {
             Ok(()) => true,
             Err(e) => {
                 tracing::warn!("agent session folder not removed ({}): {e}", path.display());

@@ -980,6 +980,50 @@ pub(crate) fn rename_if_within(from: &Path, to: &Path, patience: Duration, allow
     Ok(false)
 }
 
+/// Removes the folder `dir` and all that it holds. [`std::fs::remove_dir_all`] stops at the first thing that resists and leaves
+/// what comes after it: here the rest goes all the same. On Windows, nobody removes a file that another program holds, nor the
+/// folder that it works in, and an agent just stopped may still be ending, or writing: tried again for [`LOOKED_AT`]. Fine when
+/// there is no such folder.
+///
+/// # Errors
+///
+/// Why something stays, at the last try.
+pub(crate) fn remove_folder(dir: &Path) -> std::io::Result<()> {
+    let start = std::time::Instant::now();
+    let mut pause = Duration::from_millis(10);
+    loop {
+        match remove_what_goes(dir) {
+            Err(e) if (may_be_held(&e) || e.kind() == std::io::ErrorKind::DirectoryNotEmpty) && start.elapsed() < LOOKED_AT => {
+                std::thread::sleep(pause);
+            }
+            done => return done,
+        }
+        pause = (pause * 2).min(Duration::from_millis(200));
+    }
+}
+
+/// [`remove_folder`], tried once.
+fn remove_what_goes(dir: &Path) -> std::io::Result<()> {
+    let refused = match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => e,
+        _ => return Ok(()),
+    };
+    // A link is never followed: what it leads to is not ours.
+    if !std::fs::symlink_metadata(dir)?.is_dir() {
+        return Err(refused);
+    }
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let path = entry.path();
+        // What resists keeps `dir` there, which says so below. Windows removes a link to a folder as it removes a folder.
+        let _ = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            remove_what_goes(&path)
+        } else {
+            std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))
+        };
+    }
+    if std::fs::remove_dir(dir).is_ok() { Ok(()) } else { Err(refused) }
+}
+
 /// Whether Windows may have refused because of another program that holds the file
 /// (`ERROR_SHARING_VIOLATION`), or the one it takes the place of (`ERROR_ACCESS_DENIED`, which also
 /// says that the user may not write there).
@@ -1007,9 +1051,121 @@ pub(crate) fn hold(path: &Path, time: Duration) -> std::thread::JoinHandle<()> {
     })
 }
 
+/// Nobody removes the file `path` until this is dropped: another program holds it on Windows, and its folder is closed to writing
+/// elsewhere.
+#[cfg(test)]
+pub(crate) struct Kept {
+    #[cfg(windows)]
+    _held: std::fs::File,
+    #[cfg(unix)]
+    folder: PathBuf,
+}
+
+#[cfg(test)]
+impl Kept {
+    pub(crate) fn new(path: &Path) -> Kept {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            Kept { _held: std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(path).unwrap() }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let folder = path.parent().unwrap().to_path_buf();
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+            Kept { folder }
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+impl Drop for Kept {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.folder, std::fs::Permissions::from_mode(0o700));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder holding these files.
+    fn holding(files: &[String]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("runs");
+        for file in files {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), "said in the meeting").unwrap();
+        }
+        (dir, root)
+    }
+
+    #[test]
+    fn what_resists_does_not_keep_the_rest_of_a_folder() {
+        // As many on each side of the one that resists: the order in which a folder gives what it holds is the system's.
+        let others: Vec<_> = (0..20).flat_map(|n| [format!("{n:02}/said"), format!("held/{n:02}")]).collect();
+        let (_dir, root) = holding(&[others.as_slice(), &["held/by/another".into()]].concat());
+        let kept = Kept::new(&root.join("held/by/another"));
+        remove_folder(&root).unwrap_err();
+        assert_eq!(others.iter().filter(|other| root.join(other).exists()).collect::<Vec<_>>(), Vec::<&String>::new());
+        assert!(root.join("held/by/another").exists());
+        drop(kept);
+        remove_folder(&root).unwrap();
+        assert!(!root.exists());
+        remove_folder(&root).unwrap();
+    }
+
+    /// A link to a folder, that anyone may make: a junction on Windows.
+    fn link(at: &Path, to: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, at).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd.exe").args(["/c", "mklink", "/J"]).args([at, to]).output().unwrap().status.success());
+    }
+
+    #[test]
+    fn a_link_goes_and_what_it_leads_to_stays() {
+        let (_photos, photos) = holding(&["one".into()]);
+        let (_dir, root) = holding(&["held/by/another".into()]);
+        link(&root.join("photos"), &photos);
+        let kept = Kept::new(&root.join("held/by/another"));
+        remove_folder(&root).unwrap_err();
+        assert!(std::fs::symlink_metadata(root.join("photos")).is_err());
+        assert!(photos.join("one").exists());
+        drop(kept);
+    }
+
+    /// The folder itself is a link, that nobody may remove.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_link_that_resists_leads_to_stays() {
+        let (_photos, photos) = holding(&["one".into()]);
+        let (_dir, root) = holding(&["said".into()]);
+        link(&root.join("photos"), &photos);
+        let _kept = Kept::new(&root.join("photos"));
+        remove_folder(&root.join("photos")).unwrap_err();
+        assert!(photos.join("one").exists());
+    }
+
+    /// An agent just stopped is ending: until then, Windows keeps the folder it works in.
+    #[cfg(windows)]
+    #[test]
+    fn the_folder_of_a_program_that_ends_goes_with_the_others() {
+        let (_dir, root) = holding(&["a/one".into(), "b/two".into()]);
+        let mut working = std::process::Command::new("ping.exe")
+            .args(["-n", "2", "127.0.0.1"])
+            .current_dir(root.join("a"))
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::fs::remove_dir_all(&root).unwrap_err();
+        assert!(root.join("a").exists() && root.join("b/two").exists(), "the standard library stops there");
+        remove_folder(&root).unwrap();
+        assert!(!root.exists());
+        working.wait().unwrap();
+    }
 
     #[test]
     fn a_file_takes_the_place_of_another_and_one_that_is_not_there_is_told_at_once() {

@@ -959,6 +959,7 @@ static TABLE: &[(&str, &str)] = &[
         "la base est ouverte par un autre programme : fermez-le puis relancez « Tout supprimer »",
         "the database is open in another program: close it, then run “Delete everything” again",
     ),
+    ("vos données sont supprimées, sauf ceci", "your data is deleted, except this"),
     ("impossible d'effacer les sauvegardes ({})", "cannot erase the backups ({})"),
     ("impossible de vider les journaux ({})", "cannot empty the logs ({})"),
     // ------------------------------------------------------------ permissions.rs

@@ -65,7 +65,8 @@
   On Windows the calendars you added go too, private addresses included, and what the part of Edge that draws the pages remembers
   of them; on Linux your `calendars.txt` stays.
   Other settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
-  CLIs (exact scope in [`SECURITY.md`](../../SECURITY.md)).
+  CLIs (exact scope in [`SECURITY.md`](../../SECURITY.md)). If a program holds one of its files at that moment, the rest is erased and
+  Khairan says what stays.
 - **Backups** (full copies of the database, mode 600) sit in the `backups/` folder next to it:
   one per day of use, kept 7 days at most (less with a shorter transcript retention), and the
   last two taken before a database update. When you permanently delete a meeting or a note

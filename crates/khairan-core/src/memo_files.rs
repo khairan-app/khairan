@@ -336,12 +336,7 @@ pub(crate) fn remove_opened_copies(older_than: Option<Duration>) {
 pub(crate) fn remove_all() -> Result<()> {
     remove_opened_copies(None);
     let dir = crate::paths::files_dir();
-    match std::fs::remove_dir_all(&dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            Err(e).with_context(|| format!("impossible d'effacer les pièces jointes ({})", dir.display()))
-        }
-        _ => Ok(()),
-    }
+    crate::paths::remove_folder(&dir).with_context(|| format!("impossible d'effacer les pièces jointes ({})", dir.display()))
 }
 
 /// Whether an attached file is asked for paper, or for a PDF: `paper` in the query of its address (`…/<id>?paper`).

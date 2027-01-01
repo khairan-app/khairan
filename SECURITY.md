@@ -156,8 +156,9 @@ the system and the administrators.
   excluded titles and summary templates), the downloaded audio models, the files you exported
   by hand (and any other file in the export folder), and what agent CLIs other than Claude Code
   and Codex keep in their own session history (see the next point). Files are removed, not overwritten: only disk encryption (FileVault, LUKS)
-  protects the blocks they used on the disk. The window also forgets what it keeps by itself: the texts being typed, and the last
-  meetings opened or hidden.
+  protects the blocks they used on the disk. What a program holds at that moment (on Windows, a file it keeps open, or the folder it
+  works in) is tried again for three seconds, then stays: all the rest goes, and Khairan says what stays. The window also forgets what
+  it keeps by itself: the texts being typed, and the last meetings opened or hidden.
 - **Your agent CLI's own session history**: the CLI you chose may keep what Khairan sent it and
   its answers (Claude Code under `~/.claude/projects/`, for runs that resume the meeting's
   session; Codex under `~/.codex/sessions/`, for every run, summaries included). Permanently deleting a

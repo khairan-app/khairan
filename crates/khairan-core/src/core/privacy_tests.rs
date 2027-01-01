@@ -1158,6 +1158,38 @@ fn deleting_everything_tells_the_windows() {
     assert!(sent.contains(&("steno://data-deleted", serde_json::Value::Null)), "{sent:?}");
 }
 
+/// What a program holds does not keep the rest, and is told: the folders of the meetings (their names hold a title), the recordings,
+/// the files of the notes and the voices.
+#[test]
+fn deleting_everything_goes_on_after_what_resists() {
+    let voices = crate::paths::home().join("voices");
+    let roots = [crate::paths::runs_dir(), crate::paths::cache_dir(), crate::paths::audio_dir(), crate::paths::files_dir(), voices];
+    // The system gives the folders in an order of its own.
+    let others: Vec<_> = (1..=20).map(|day| format!("2026-11-{day:02}-0930-verger")).collect();
+    for resisting in &roots {
+        let core = core();
+        let held = resisting.join("2026-12-01-1400-pressoir");
+        for folder in roots.iter().flat_map(|root| others.iter().map(|other| root.join(other))).chain([held.clone()]) {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("said"), "Le verger ouvrira ses portes au printemps").unwrap();
+        }
+        let kept = crate::paths::Kept::new(&held.join("said"));
+        let mut events = core.subscribe();
+        let error = format!("{:#}", core.delete_all_data().unwrap_err());
+        assert!(error.starts_with("vos données sont supprimées, sauf ceci: impossible d'effacer "), "{error}");
+        assert!(error.contains(&resisting.display().to_string()), "{error}");
+        for root in &roots {
+            let left: Vec<_> = std::fs::read_dir(root).into_iter().flatten().map(|entry| entry.unwrap().path()).collect();
+            assert_eq!(left, if root == resisting { vec![held.clone()] } else { vec![] });
+        }
+        let sent: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).filter_map(|e| e.to_wire()).collect();
+        assert!(sent.contains(&("steno://data-deleted", serde_json::Value::Null)), "{sent:?}");
+        drop(kept);
+        core.delete_all_data().unwrap();
+        assert!(!held.exists());
+    }
+}
+
 /// Deleting a meeting, a project with its meetings, or everything, removes what the agent CLIs kept
 /// of their runs in their own history, and nothing else.
 #[test]

@@ -74,7 +74,8 @@
   et connecteurs enregistrés, les voix mémorisées, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
   texte supprimé n'y reste. Sous Windows, les calendriers ajoutés sont effacés aussi,
   adresses privées comprises, ainsi que ce que le composant d’Edge qui dessine les pages en a retenu ; sous Linux, votre `calendars.txt` reste. Les autres réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
-  pas l'historique des autres CLI d'agent (périmètre exact dans [`SECURITY.md`](../../SECURITY.md)).
+  pas l'historique des autres CLI d'agent (périmètre exact dans [`SECURITY.md`](../../SECURITY.md)). Si un programme tient un de ces
+  fichiers à ce moment-là, le reste est effacé et Khairan dit ce qui reste.
 - **Sauvegardes** (copies complètes de la base, droits 600) dans le dossier `backups/` à côté
   d'elle : une par jour d'utilisation, gardée 7 jours au plus (moins avec une rétention des
   transcriptions plus courte), et les deux dernières faites avant une mise à jour de la base.

@@ -148,8 +148,8 @@ impl Core {
         self.inner.settle(&withdrawn);
         let (provider, session_id) = session.unwrap_or_default();
         agents::forget_sessions(&[agents::RunTrace::new(run.clone(), provider.as_deref(), session_id.as_deref())]);
-        let _ = std::fs::remove_dir_all(run);
-        let _ = std::fs::remove_dir_all(cache);
+        remove_leftover(&run);
+        remove_leftover(&cache);
         Ok(())
     }
 
@@ -174,7 +174,7 @@ impl Core {
             crate::meeting_audio::remove_files(&r.id);
             for root in [crate::paths::runs_dir(), crate::paths::cache_dir()] {
                 if let Some(dir) = crate::paths::meeting_subdir(&root, &r.id) {
-                    let _ = std::fs::remove_dir_all(dir);
+                    remove_leftover(&dir);
                 }
             }
         }
@@ -213,7 +213,7 @@ impl Core {
             crate::meeting_audio::remove_files(id);
             for root in [crate::paths::runs_dir(), crate::paths::cache_dir()] {
                 if let Some(dir) = crate::paths::meeting_subdir(&root, id) {
-                    let _ = std::fs::remove_dir_all(dir);
+                    remove_leftover(&dir);
                 }
             }
         }
@@ -644,6 +644,13 @@ pub(super) struct Document {
     pub size: i64,
     pub text: String,
     pub truncated: bool,
+}
+
+/// Removes a folder of a meeting that is no longer in the database. What resists stays there, and the log says so.
+fn remove_leftover(dir: &std::path::Path) {
+    if let Err(e) = crate::paths::remove_folder(dir) {
+        tracing::warn!("the folder of a deleted meeting stays ({}): {e}", dir.display());
+    }
 }
 
 /// Decodes a document (content in base64) and extracts its text.
