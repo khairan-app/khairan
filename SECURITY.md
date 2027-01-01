@@ -149,7 +149,8 @@ the system and the administrators.
   the pending jobs, the dismissed project suggestions, the automatic exports
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), the remembered voices (`voices/`), and
-  empties the log files (`logs/`). On Windows it also deletes the calendars added in Settings (`calendars.txt`, with their
+  empties the log files (`logs/`). On macOS and Windows it takes back the notifications that the system still lists, which say the
+  titles of the meetings. On Windows it also deletes the calendars added in Settings (`calendars.txt`, with their
   private addresses) and what WebView2 remembers of the pages (above); on Linux that file, which you write by hand, is left as it is. This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
   write-ahead log emptied, so the deleted text is left neither in `khairan.db` nor in
   `khairan.db-wal`. It keeps the settings (including your profile, the consent message, the
