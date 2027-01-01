@@ -965,7 +965,7 @@ fn empty_logs(logs: &std::path::Path) -> std::io::Result<()> {
     };
     let mut told = Ok(());
     for entry in entries {
-        told = told.and(entry.and_then(empty));
+        told = told.and(crate::paths::gone(entry.and_then(empty)));
     }
     told
 }

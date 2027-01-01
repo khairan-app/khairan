@@ -71,7 +71,7 @@ impl Forgotten {
         }
         // What is held for a moment only is waited for once: there may be hundreds of sessions.
         let removed = if self.stays.is_none() { crate::paths::remove_file(file) } else { std::fs::remove_file(file) };
-        if let Err(e) = removed {
+        if let Err(e) = crate::paths::gone(removed) {
             return self.keep(file, e);
         }
         self.removed += 1;

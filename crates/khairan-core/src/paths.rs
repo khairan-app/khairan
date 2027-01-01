@@ -992,7 +992,7 @@ pub(crate) fn remove_folder(dir: &Path) -> std::io::Result<()> {
     while_held(|| remove_what_goes(dir))
 }
 
-/// Removes the file `path`, tried again as a folder is ([`remove_folder`]).
+/// Removes the file `path`, tried again as a folder is ([`remove_folder`]). Fine when there is no such file.
 pub(crate) fn remove_file(path: &Path) -> std::io::Result<()> {
     while_held(|| std::fs::remove_file(path))
 }
@@ -1001,7 +1001,7 @@ fn while_held(remove: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
     let start = std::time::Instant::now();
     let mut pause = Duration::from_millis(10);
     loop {
-        match remove() {
+        match gone(remove()) {
             Err(e) if (may_be_held(&e) || e.kind() == std::io::ErrorKind::DirectoryNotEmpty) && start.elapsed() < LOOKED_AT => {
                 std::thread::sleep(pause);
             }
@@ -1011,12 +1011,17 @@ fn while_held(remove: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
     }
 }
 
+/// What is no longer there is removed too: another program may have taken it away meanwhile.
+pub(crate) fn gone(removed: std::io::Result<()>) -> std::io::Result<()> {
+    match removed {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    }
+}
+
 /// [`remove_folder`], tried once.
 fn remove_what_goes(dir: &Path) -> std::io::Result<()> {
-    let refused = match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => e,
-        _ => return Ok(()),
-    };
+    let Err(refused) = gone(std::fs::remove_dir_all(dir)) else { return Ok(()) };
     // A link is never followed: what it leads to is not ours.
     if !std::fs::symlink_metadata(dir)?.is_dir() {
         return Err(refused);
@@ -1030,7 +1035,7 @@ fn remove_what_goes(dir: &Path) -> std::io::Result<()> {
             std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path))
         };
     }
-    if std::fs::remove_dir(dir).is_ok() { Ok(()) } else { Err(refused) }
+    if gone(std::fs::remove_dir(dir)).is_ok() { Ok(()) } else { Err(refused) }
 }
 
 /// Whether Windows may have refused because of another program that holds the file
@@ -1124,6 +1129,14 @@ mod tests {
         remove_folder(&root).unwrap();
         assert!(!root.exists());
         remove_folder(&root).unwrap();
+    }
+
+    #[test]
+    fn what_another_program_took_away_meanwhile_is_removed() {
+        let (_dir, root) = holding(&["said".into()]);
+        remove_file(&root.join("said")).unwrap();
+        assert!(!root.join("said").exists());
+        remove_file(&root.join("said")).unwrap();
     }
 
     /// A link to a folder, that anyone may make: a junction on Windows.
