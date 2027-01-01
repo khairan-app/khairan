@@ -175,14 +175,18 @@ for (const lang of ['fr', 'en'] as const) {
   });
 }
 
-// The interface asks for a calendar to be added on Windows; the demo's meetings are there all the same (#1724).
-test.describe('the demo for a visitor on Windows', () => {
-  test.use({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36' });
+// The interface asks for a calendar to be added on Windows and Linux; the demo's meetings are there all the same (#1724, #1756).
+for (const [platform, system] of [['windows', 'Windows NT 10.0; Win64; x64'], ['linux', 'X11; Linux x86_64']] as const) {
+  test.describe(`the demo for a visitor on ${platform}`, () => {
+    test.use({ userAgent: `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36` });
 
-  test('shows its coming meetings', async ({ page }) => {
-    const seen = await open(page, '/demo/#/meetings');
-    await expect(page.locator('html')).toHaveAttribute('data-platform', 'windows');
-    await expect(page.getByRole('main').getByRole('button', { name: 'Préparer' }).first()).toBeVisible();
-    await promisesKept(page, seen);
+    test('shows its coming meetings', async ({ page }) => {
+      const seen = await open(page, '/demo/#/meetings');
+      await expect(page.locator('html')).toHaveAttribute('data-platform', platform);
+      const main = page.getByRole('main');
+      await expect(main.getByRole('button', { name: 'Préparer' }).first()).toBeVisible();
+      await expect(main.getByRole('button', { name: 'Afficher les réunions de mon calendrier' })).toHaveCount(0);
+      await promisesKept(page, seen);
+    });
   });
-});
+}
