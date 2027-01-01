@@ -123,6 +123,19 @@ describe('Delete all data', () => {
     expect({ ...localStorage }).toEqual(choices);
   });
 
+  it('keeps it too when the engine erases once the app no longer waits for it', async () => {
+    use();
+    const choices = { 'steno.theme': 'dark', 'khairan.notes.sort': 'title' };
+    for (const [key, choice] of Object.entries(choices)) localStorage.setItem(key, choice);
+    core.refusal = 'Vos données sont supprimées, sauf les adresses des pages ouvertes.';
+    await wipe();
+    await vi.waitFor(() => expect(toasts.list.map((x) => x.text)).toContain(core.refusal));
+    localStorage.clear();
+    // What the engine tells the pages then.
+    window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    expect({ ...localStorage }).toEqual(choices);
+  });
+
   it('forgets it although the event of the deletion was lost', async () => {
     use();
     core.told = false;

@@ -22,9 +22,21 @@ function forgetWithTheData(): void {
   for (const forget of Object.values(WITH_THE_DATA)) forget();
 }
 
+/** What is not the user's data, as it was when everything was last deleted. */
+let stays: [string, string][] = [];
+
 /** Listens from now on, in the main window; the quick capture window forgets its own draft (`Capture.svelte`). */
 export function initDataDeleted(): () => void {
-  return onEvent('steno://data-deleted', forgetWithTheData);
+  const stop = onEvent('steno://data-deleted', forgetWithTheData);
+  // The engine says so once it has erased the whole: that may be after the app has stopped waiting for it.
+  const erased = (e: StorageEvent) => {
+    if (e.key === null) putBack();
+  };
+  window.addEventListener('storage', erased);
+  return () => {
+    stop();
+    window.removeEventListener('storage', erased);
+  };
 }
 
 /**
@@ -32,13 +44,13 @@ export function initDataDeleted(): () => void {
  * since a draft that a page removes stays in the engine's own file. What is not the user's data is put back.
  */
 export async function deleteEverything(): Promise<void> {
-  const stays = choices();
+  stays = choices();
   try {
     await api.deleteAllData();
     // The event may not have come: a browser loses those of `khairan serve` while it is not connected.
     forgetWithTheData();
   } finally {
-    putBack(stays);
+    putBack();
   }
 }
 
@@ -50,7 +62,7 @@ function choices(): [string, string][] {
   }
 }
 
-function putBack(stays: [string, string][]): void {
+function putBack(): void {
   try {
     for (const [key, choice] of stays) if (localStorage.getItem(key) === null) localStorage.setItem(key, choice);
   } catch {
