@@ -87,7 +87,7 @@ fn list_file() -> PathBuf {
 }
 
 /// The list that Settings writes on this computer.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn settings_list() -> PathBuf {
     Lists::host().written()
 }

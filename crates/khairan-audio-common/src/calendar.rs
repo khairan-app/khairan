@@ -554,7 +554,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join("home/agendas")).unwrap();
         std::fs::write(d.path().join("home/agendas/work.ics"), ics("Travail", "file")).unwrap();
-        std::fs::write(d.path().join("added.ics"), ics("Chorale", "added")).unwrap();
+        std::fs::write(d.path().join("home/added.ics"), ics("Chorale", "added")).unwrap();
         let by_hand = format!(
             "# mes agendas\n~/agendas/work.ics\nhttps://camille:{SECRET}@calendar.example.org/team.ics\nhttp://calendar.example.org/{SECRET}\n"
         );
@@ -580,7 +580,7 @@ mod tests {
         );
 
         let down = format!("https://down.example.org/{SECRET}/basic.ics");
-        let added = format!("{}\nhttps://calendar.example.org/login\n{down}\n~/gone.ics\n", d.path().join("added.ics").display());
+        let added = format!("~/added.ics\nhttps://calendar.example.org/login\n{down}\n~/gone.ics\n");
         std::fs::write(d.path().join("calendars-added.txt"), added).unwrap();
         let (titles, statuses) = on_linux(d.path(), &urls, &files);
         assert_eq!(titles.len(), 3, "{titles:?}");
