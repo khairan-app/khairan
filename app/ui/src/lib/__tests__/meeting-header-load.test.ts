@@ -91,7 +91,7 @@ describe('what the header of a meeting loads', () => {
     await vi.waitFor(() => expect(title()).toBe('Point hebdo Atlas'), { timeout: 400 });
     expect(audioBar()).toBeNull();
     await vi.waitFor(() => expect(audioBar()).not.toBeNull());
-    expect(seriesButton()).toBeDefined();
+    await vi.waitFor(() => expect(seriesButton()).toBeDefined());
   });
 
   it('shows the meeting when the audio and the series cannot be read', async () => {

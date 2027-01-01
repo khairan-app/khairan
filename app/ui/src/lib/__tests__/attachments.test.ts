@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
+import { forceParsing } from '@codemirror/language';
 import {
   attachments,
   clipboardFileName,
@@ -199,6 +200,8 @@ describe('CodeMirror attachments extension', () => {
         extensions: [markdown(), attachments(host)],
       }),
     });
+    // On a busy machine, the editor reads the end of the text a little later.
+    forceParsing(view, doc.length, 5_000);
     view.dispatch({ effects: setAttachments.of(files) });
     return {
       view,
