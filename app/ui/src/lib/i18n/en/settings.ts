@@ -805,6 +805,7 @@ const en: Record<string, string> = {
   'Ligne écrite à la main dans calendars.txt': 'Line written by hand in calendars.txt',
   'Calendrier ajouté.': 'Calendar added.',
   'Calendrier retiré.': 'Calendar removed.',
+  'Retiré des Réglages. Il reste dans cette liste, car il est aussi écrit dans votre fichier calendars.txt.': 'Removed from Settings. It stays in this list because it is also written in your calendars.txt file.',
   'Ses réunions ne seront plus proposées. Rien n’est changé dans le calendrier lui-même.': 'Its meetings will no longer be suggested. Nothing changes in the calendar itself.',
   'Vos réunions à venir paraissent dans « Aujourd’hui » et « Réunions », avec les invités. Khairan lit ces calendriers et n’y écrit rien.': 'Your upcoming meetings appear in “Today” and “Meetings”, with the people invited. Khairan reads these calendars and writes nothing to them.',
   'Lecture des calendriers…': 'Reading the calendars…',

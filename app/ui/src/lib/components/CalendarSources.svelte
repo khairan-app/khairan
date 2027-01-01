@@ -38,6 +38,9 @@
   let mounted = false;
   /** Only the last answer is shown: an older one may name a calendar that was removed since. */
   let asked = 0;
+  /** Linux: the calendar just removed that is still listed, since the user also wrote it by hand. */
+  let kept = $state<string | null>(null);
+  const KEPT = tk('Retiré des Réglages. Il reste dans cette liste, car il est aussi écrit dans votre fichier calendars.txt.');
 
   const nameOf = (s: CalendarSource) => s.name ?? s.label ?? (s.kind === 'refused' ? t('Entrée refusée') : t('Calendrier sans nom'));
   const kindOf = (s: CalendarSource) =>
@@ -94,6 +97,7 @@
       const list = await api.addCalendarSource(source);
       sources = list;
       entry = '';
+      kept = null;
       said = t('Calendrier ajouté.');
       again = 0;
       void read();
@@ -127,7 +131,8 @@
     if (!confirmed) return;
     try {
       sources = await api.removeCalendarSource(s.id);
-      said = t('Calendrier retiré.');
+      kept = sources.some((left) => left.id === s.id) ? s.id : null;
+      said = kept ? t(KEPT) : t('Calendrier retiré.');
       again = 0;
       void read();
       await tick();
@@ -162,6 +167,7 @@
             {#if s.kind === 'list'}
               <p class="small hint">{t('Ce fichier doit être un texte en UTF-8 de 64 Ko au plus. Les calendriers ajoutés ici sont lus quand même.')}</p>
             {:else if state?.hint}<p class="small hint">{t(state.hint)}</p>{/if}
+            {#if s.id === kept}<p class="small hint">{t(KEPT)}</p>{/if}
           </div>
           {#if !s.by_hand}
             <button class="btn ghost sm" onclick={() => remove(s)} aria-label={t('Retirer « {name} »', { name: nameOf(s) })}>{t('Retirer')}</button>

@@ -142,6 +142,22 @@ async fn the_list_that_a_linux_user_wrote_is_shown_and_never_written() {
     assert_eq!(std::fs::read(list_file()).unwrap(), b"\xff\xfe");
 }
 
+/// Added in Settings, then written by hand too: removing it takes it out of the list of Settings, and what the user wrote is theirs.
+#[tokio::test]
+async fn a_calendar_in_both_lists_of_linux_is_the_user_s_own_once_removed() {
+    const LINUX: Lists = Lists::Apart;
+    let core = core_on(DeviceKind::Computer);
+    let id = core.add_calendar_source_in(LINUX, ADDRESS).unwrap()[0].id.clone();
+    let by_hand = format!("# mine\n{}\n", ADDRESS.replace("https", "webcal"));
+    std::fs::write(list_file(), &by_hand).unwrap();
+    let seen = |list: &[CalendarSource]| list.iter().map(|s| (s.id.clone(), s.by_hand)).collect::<Vec<_>>();
+    assert_eq!(seen(&core.calendar_sources_in(LINUX).await.unwrap()), [(id.clone(), false)]);
+    assert_eq!(seen(&core.remove_calendar_source_in(LINUX, &id).unwrap()), [(id.clone(), true)]);
+    assert_eq!(seen(&core.calendar_sources_in(LINUX).await.unwrap()), [(id, true)]);
+    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), by_hand);
+    assert_eq!(std::fs::read_to_string(LINUX.written()).unwrap(), "");
+}
+
 #[test]
 fn an_answer_names_a_removed_calendar_when_neither_list_of_linux_has_it() {
     crate::paths::ensure_dirs().unwrap();

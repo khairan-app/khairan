@@ -102,6 +102,20 @@ test('what was written by hand on Linux is shown as such and cannot be removed',
   await expect(calendars.getByRole('button', { name: /^Retirer/ })).toHaveCount(1);
 });
 
+test('a calendar that is written by hand too stays once removed on Linux, and the row says why', async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 560 });
+  await page.goto('/?platform=linux&calendars=both#/settings?section=permissions&setting=calendars');
+  const calendars = page.getByRole('region', { name: 'Calendriers' });
+  await calendars.getByRole('button', { name: 'Retirer « Chorale »' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+  const row = calendars.getByRole('listitem');
+  await expect(row).toContainText('Écrit à la main');
+  const why = 'Il reste dans cette liste, car il est aussi écrit dans votre fichier calendars.txt.';
+  await expect(row.getByText(why)).toBeInViewport();
+  await expect(calendars.getByRole('status')).toContainText(why);
+  await expect(calendars.getByRole('button', { name: /^Retirer/ })).toHaveCount(0);
+});
+
 test('"Delete everything" says that the calendars go on Windows and Linux, and what stays on Linux', async ({ page }) => {
   for (const [platform, said] of [['windows', true], ['linux', true], ['macos', false]] as const) {
     await page.goto(`/?platform=${platform}#/settings?section=privacy`);

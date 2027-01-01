@@ -35,4 +35,14 @@ describe('the calendars of the fake backend on Linux', () => {
     await b.invoke('delete_all_data');
     expect(await b.invoke('list_calendar_sources')).toEqual(list);
   });
+
+  it('keeps the line written by hand of a calendar that was added in Settings too', async () => {
+    window.history.replaceState(null, '', '/?calendars=both');
+    for (const [command, given] of [['remove_calendar_source', { id: 'cal-both' }], ['delete_all_data', undefined]] as const) {
+      const b = createMockBackend();
+      expect((await b.invoke<CalendarSource[]>('list_calendar_sources')).map((s) => s.by_hand)).toEqual([false]);
+      await b.invoke(command, given);
+      expect((await b.invoke<CalendarSource[]>('list_calendar_sources')).map((s) => s.by_hand)).toEqual([true]);
+    }
+  });
 });

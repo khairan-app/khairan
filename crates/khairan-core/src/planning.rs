@@ -147,8 +147,8 @@ pub struct UpcomingEvent {
 }
 
 /// Réunions à venir : réunions prévues, et événements du calendrier (si la permission est
-/// accordée). `calendar` : état de la permission (`granted | denied | unknown | unavailable`), or `none` on a Linux computer that
-/// has no calendar to read: the interface then leads to the setting that adds one.
+/// accordée). `calendar` : état de la permission (`granted | denied | unknown | unavailable | none`). `none`: a Linux computer that
+/// has no calendar to read; the interface then leads to the setting that adds one.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Upcoming {
     pub planned: Vec<Meeting>,

@@ -389,9 +389,15 @@ export function createMockBackend(world?: MockWorld): Backend {
   const unplugged = new Set<string>();
   let reqSeq = 100;
   let wakeTestCount = 0;
-  // `?calendars=by-hand`: what a user of Linux wrote in `calendars.txt` before Settings had calendars.
-  const byHand = typeof location !== 'undefined' && new URLSearchParams(location.search).get('calendars') === 'by-hand';
-  let calendarSources: CalendarSource[] = isLinux && byHand
+  // `?calendars=by-hand`: what a user of Linux wrote in `calendars.txt` before Settings had calendars. `?calendars=both`: a
+  // calendar that is there and was added in Settings too.
+  const givenCalendars = typeof location !== 'undefined' && isLinux ? new URLSearchParams(location.search).get('calendars') : null;
+  const IN_BOTH = 'cal-both';
+  /** What stays of a calendar that Settings forgets: the line that the user wrote, if any. */
+  const leftByHand = (s: CalendarSource): CalendarSource[] => (s.by_hand || s.id === IN_BOTH ? [{ ...s, by_hand: true }] : []);
+  let calendarSources: CalendarSource[] = givenCalendars === 'both'
+    ? [{ id: IN_BOTH, kind: 'address', label: 'calendar.example.org', name: 'Chorale', state: 'ok', by_hand: false }]
+    : givenCalendars === 'by-hand'
     ? [
         { id: 'cal-hand-1', kind: 'address', label: 'calendar.example.org', name: 'Chorale', state: 'ok', by_hand: true },
         { id: 'cal-hand-2', kind: 'refused', label: 'agenda.example.org', name: null, state: 'refused', by_hand: true },
@@ -4962,7 +4968,7 @@ export function createMockBackend(world?: MockWorld): Backend {
       return clone(calendarSources);
     },
     remove_calendar_source: (a) => {
-      calendarSources = calendarSources.filter((s) => s.id !== a.id || s.by_hand);
+      calendarSources = calendarSources.flatMap((s) => (s.id === a.id ? leftByHand(s) : [s]));
       calendarEntries.delete(String(a.id));
       return clone(calendarSources);
     },
@@ -5810,7 +5816,7 @@ export function createMockBackend(world?: MockWorld): Backend {
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       voices.forgetAll();
       // As the core: what a user of Linux wrote by hand stays.
-      calendarSources = calendarSources.filter((c) => c.by_hand);
+      calendarSources = calendarSources.flatMap(leftByHand);
       calendarEntries.clear();
       meetings = [];
       trashedMeetings = [];

@@ -6,10 +6,12 @@
 //! uses the last copy of each, so an unreachable address never makes the request time out. After a failure an address is tried
 //! again 1, 5, then 15 minutes later.
 
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use khairan_protocol::calendar_list::{Entry, Refusal};
@@ -61,27 +63,54 @@ impl std::fmt::Debug for FilesApart {
 }
 
 impl FilesApart {
-    /// What `read` gives of `path`, `None` when it has not by `deadline`.
-    pub fn read(&self, path: &Path, deadline: Instant, read: fn(&Path) -> Option<String>) -> Option<String> {
+    /// What `read` gives of each of `paths`, without those that are not read within `wait`, which they share.
+    pub fn read(&self, paths: Vec<PathBuf>, wait: Duration, read: fn(&Path) -> Option<String>) -> HashMap<PathBuf, String> {
+        let paths: BTreeSet<PathBuf> = paths.into_iter().collect();
+        // All of them before any is waited for: a slow file takes nothing from the time of the others.
+        let started: Vec<_> = paths.into_iter().filter_map(|path| self.start(path, read)).collect();
+        let deadline = Instant::now() + wait;
+        let mut texts = HashMap::new();
+        for (path, answer) in started {
+            match answer.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(Some(text)) => {
+                    texts.insert(path, text);
+                }
+                Ok(None) => {}
+                Err(_late) => warn_late(),
+            }
+        }
+        texts
+    }
+
+    /// Starts reading `path` in a thread of its own. `None` when one still waits for it since an earlier request, or when as many
+    /// wait as a list may name files: with fewer places, the files of a share that is gone would take those of the healthy ones.
+    fn start(&self, path: PathBuf, read: fn(&Path) -> Option<String>) -> Option<(PathBuf, Receiver<Option<String>>)> {
         let held = || self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if !held().insert(path.to_path_buf()) {
-            warn_source("a .ics file of calendars.txt", "its disk does not answer", 0);
-            return None;
+        {
+            let mut held = held();
+            if held.len() >= MAX_LIST_ENTRIES || !held.insert(path.clone()) {
+                warn_late();
+                return None;
+            }
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let (under_way, file) = (std::sync::Arc::clone(&self.0), path.to_path_buf());
+        let (under_way, file) = (std::sync::Arc::clone(&self.0), path.clone());
         let spawned = std::thread::Builder::new().name("steno.calendar-file".into()).spawn(move || {
             let text = read(&file);
             under_way.lock().unwrap_or_else(|e| e.into_inner()).remove(&file);
             let _ = tx.send(text);
         });
         if spawned.is_err() {
-            held().remove(path);
+            held().remove(&path);
             return None;
         }
-        let answer = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
-        answer.map_err(|_late| warn_source("a .ics file of calendars.txt", "its disk does not answer", 0)).ok().flatten()
+        Some((path, rx))
     }
+}
+
+/// Says once an hour that a file is not waited for any longer (never which).
+fn warn_late() {
+    warn_source("a .ics file of calendars.txt", "its disk does not answer", 0);
 }
 
 /// Notes in the log that a calendar source is left out, at most once an hour per source kind and
@@ -228,7 +257,7 @@ pub type TextFetchFn = dyn Fn(&str) -> Option<String> + Send + Sync;
 pub type ClockFn = dyn Fn() -> Instant + Send + Sync;
 
 struct UrlCacheInner {
-    entries: Mutex<std::collections::HashMap<String, UrlEntry>>,
+    entries: Mutex<HashMap<String, UrlEntry>>,
     changed: std::sync::Condvar,
     fetch: Box<FetchFn>,
     clock: Box<ClockFn>,
@@ -464,13 +493,11 @@ pub mod linux {
         files: &FilesApart,
         wait: Duration,
     ) -> (Vec<Source>, Vec<CalendarSourceStatus>) {
-        let entries = listed.into_iter().map(|l| (l.id, l.entry)).collect();
-        // Counted from the first file: the addresses are waited for before.
-        let deadline = std::cell::OnceCell::new();
-        super::read(entries, urls, wait, |written| {
-            let text = |path: &Path| read_source_file(path, MAX_SOURCE_BYTES, "a .ics file of calendars.txt");
-            Ok(files.read(&whole_path(written, home), *deadline.get_or_init(|| Instant::now() + FILES_WAIT), text))
-        })
+        let entries: Vec<_> = listed.into_iter().map(|l| (l.id, l.entry)).collect();
+        let paths = entries.iter().filter_map(|(_, e)| if let Ok(Entry::File(f)) = e { Some(whole_path(f, home)) } else { None });
+        let text = |path: &Path| read_source_file(path, MAX_SOURCE_BYTES, "a .ics file of calendars.txt");
+        let texts = files.read(paths.collect(), FILES_WAIT, text);
+        super::read(entries, urls, wait, |written| Ok(texts.get(&whole_path(written, home)).cloned()))
     }
 }
 
@@ -619,23 +646,42 @@ mod tests {
         assert!(linux::listed(d.path()).is_empty());
     }
 
+    /// The slow file is waited for first, until the time that it shares with the healthy one is spent.
     #[test]
     fn a_file_on_a_disk_that_no_longer_answers_holds_neither_the_request_nor_the_others_and_is_read_by_one_thread() {
         static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         fn slow(path: &Path) -> Option<String> {
-            if path.ends_with("stuck.ics") {
+            if path.ends_with("a-stuck.ics") {
                 READS.fetch_add(1, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_secs(3));
+                std::thread::sleep(Duration::from_secs(4));
+            } else {
+                // A healthy disk takes a moment too.
+                std::thread::sleep(Duration::from_millis(20));
             }
             Some("read".into())
         }
         let files = FilesApart::default();
         let started = Instant::now();
-        let read = |name: &str| files.read(Path::new(name), Instant::now() + Duration::from_millis(100), slow);
-        assert_eq!((read("/srv/stuck.ics"), read("/srv/stuck.ics")), (None, None));
-        assert_eq!(read("/srv/team.ics").as_deref(), Some("read"));
-        assert!(started.elapsed() < Duration::from_secs(2));
+        for request in ["first", "second"] {
+            // The healthy one is written twice: one reading gives both.
+            let list = ["/srv/a-stuck.ics", "/srv/team.ics", "/srv/team.ics"].map(PathBuf::from).to_vec();
+            let texts = files.read(list, Duration::from_secs(1), slow);
+            assert_eq!(texts, HashMap::from([(PathBuf::from("/srv/team.ics"), "read".to_owned())]), "{request} request");
+        }
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
         assert_eq!(READS.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn no_more_files_are_read_at_once_than_a_list_may_name() {
+        fn stuck(_: &Path) -> Option<String> {
+            std::thread::sleep(Duration::from_secs(2));
+            None
+        }
+        let files = FilesApart::default();
+        let list = (0..MAX_LIST_ENTRIES + 20).map(|i| PathBuf::from(format!("/srv/{i}.ics"))).collect();
+        assert!(files.read(list, Duration::from_millis(50), stuck).is_empty());
+        assert_eq!(files.0.lock().unwrap().len(), MAX_LIST_ENTRIES);
     }
 
     #[test]
