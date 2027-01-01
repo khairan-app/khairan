@@ -4,6 +4,7 @@
 //! user asked for it; a context proposal is only applied when the user accepts it.
 
 use crate::core::{AgentCall, Inner, SourcesChanged};
+use crate::db::About;
 use crate::events::CoreEvent;
 use crate::model::{Decision, JobKind, Project, ProjectReport, Tier};
 use anyhow::{Context, Result, bail};
@@ -119,7 +120,7 @@ pub(crate) async fn run(inner: &Inner, project_id: i64) -> Result<()> {
     }
     inner.emit(CoreEvent::MeetingsChanged);
     if proposal.is_some() {
-        inner.emit(CoreEvent::Notify {
+        inner.notify_about(About::Project(project_id), |_| CoreEvent::Notify {
             title: inner.tr("📝 Contexte de base : mise à jour proposée", "📝 Base context: update suggested"),
             body: project.name.clone(),
             route: Some(format!("/projects/{project_id}?tab=status")),

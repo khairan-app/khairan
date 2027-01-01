@@ -5,6 +5,7 @@
 
 use crate::agents::ToolAccess;
 use crate::core::{AgentCall, Inner};
+use crate::db::About;
 use crate::events::CoreEvent;
 use crate::model::{Action, CheckStatus, CorrelationMode, JobKind, Project, Tier};
 use anyhow::{Context, Result, bail};
@@ -160,7 +161,7 @@ pub(crate) async fn run(inner: &Inner, project_id: i64) -> Result<()> {
     }
     let done = inner.db.save_action_checks(project_id, &scope, &checks)?;
     inner.emit(CoreEvent::MeetingsChanged);
-    inner.emit(CoreEvent::Notify {
+    inner.notify_about(About::Project(project_id), |_| CoreEvent::Notify {
         title: inner.tr("🔎 Actions vérifiées", "🔎 Actions checked"),
         body: if inner.lang() == "en" {
             format!("{}: {done} of {} action(s) look done", project.name, actions.len())

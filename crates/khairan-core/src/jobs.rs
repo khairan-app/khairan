@@ -4,7 +4,7 @@
 
 use crate::agents::{AgentError, RunResult, SessionMode, ToolAccess};
 use crate::core::{AgentCall, Inner, RunOrigin, RunScope, SourcesChanged};
-use crate::db::{AbandonedJob, Drainer, RecoveredJobs};
+use crate::db::{AbandonedJob, About, Drainer, RecoveredJobs};
 use crate::events::CoreEvent;
 use crate::local_summary::ListeningStarted;
 use crate::model::{Intent, Job, JobKind, Request, RequestScope, Tier};
@@ -1014,7 +1014,7 @@ async fn run_request(inner: &Inner, job: &Job) -> Result<()> {
             } else {
                 summary
             };
-            inner.emit(CoreEvent::Notify { title: "✅ Khairan".into(), body, route: Some(route) });
+            inner.notify_about(About::Request(&rid), |_| CoreEvent::Notify { title: "✅ Khairan".into(), body, route: Some(route) });
             Ok(())
         }
         Err(e) => fail_request(inner, &rid, e),

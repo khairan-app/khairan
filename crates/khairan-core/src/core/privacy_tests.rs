@@ -6,6 +6,7 @@ use super::Core;
 use super::{RunScope, pause};
 use crate::Db;
 use crate::agents::fake::{Behaviour, FakeAgent};
+use crate::db::About;
 use crate::events::CoreEvent;
 use crate::model::*;
 use std::time::Duration;
@@ -1145,6 +1146,66 @@ async fn deleting_everything_stops_the_runs() {
     core.delete_all_data().unwrap();
     ended(jobs).await;
     assert!(core.db().get_report("pub").unwrap().is_none());
+}
+
+/// Everything is deleted as a run ends, once what it made is kept: the notification that names it would come after the app took
+/// back those of before, and stay listed.
+#[tokio::test]
+async fn what_ends_as_everything_is_deleted_is_not_told_of() {
+    const STATUS: &str = "## État\n- Note publiée\n```json\n{\"context_proposal\": \"Livraison le 12 mars.\"}\n```";
+    let works: [(&str, Change, Option<&str>); 5] = [
+        ("summary", |core, _| core.regenerate_report("pub").unwrap(), Some("# Comité\n\n## En bref\nNote publiée\n")),
+        ("answer", |core, _| drop(core.ask_history("Publier la note ?", "text").unwrap()), Some("TL;DR: publiée")),
+        // Told of as it starts: nothing is asked of the agent then.
+        ("correlation", |core, _| core.correlate("pub").unwrap(), None),
+        ("action check", |core, p| core.check_project_actions(p).unwrap(), Some("```json\n{\"checks\": []}\n```")),
+        ("status", |core, p| core.refresh_project_status(p).unwrap(), Some(STATUS)),
+    ];
+    let core = core();
+    let mut agent = FakeAgent::install(&core);
+    for (what, start, answer) in works {
+        let p = project_with_two_meetings(&core);
+        core.add_note("pub", "Point sur la note").unwrap();
+        start(&core, p);
+        let mut events = core.subscribe();
+        let other = core.clone();
+        pause::at("told", move || other.delete_all_data().unwrap());
+        let jobs = run_jobs(&core);
+        if let Some(answer) = answer {
+            agent.run().await.answer(answer);
+        }
+        ended(jobs).await;
+        let events: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
+        assert!(events.iter().any(|e| matches!(e, CoreEvent::DataDeleted)), "{what}: it was to be told of");
+        assert!(!events.iter().any(|e| matches!(e, CoreEvent::Notify { .. })), "{what}: {events:?}");
+    }
+}
+
+/// A notification is not sent about what is in the trash or deleted, and knows what is confidential at that very time.
+#[test]
+fn what_is_told_of_is_there() {
+    let core = core();
+    let p = project_with_two_meetings(&core);
+    core.db().insert_meeting(&Meeting { status: "live".into(), ..meeting("now", 30, None) }).unwrap();
+    let asked = core.ask("Publier la note ?", Some("now"), "text").unwrap().id;
+    let told = |about| {
+        let mut told = None;
+        core.db().while_there(about, |confidential| told = Some(confidential)).unwrap();
+        told
+    };
+    for about in [About::Meeting("pub"), About::Meeting("rh"), About::Project(p), About::Request(&asked)] {
+        assert_eq!(told(about), Some(false), "{about:?}");
+    }
+    core.set_confidential("pub", true).unwrap();
+    assert_eq!(told(About::Meeting("pub")), Some(true));
+    core.db().set_meeting_status("now", "done").unwrap();
+    for id in ["pub", "now"] {
+        core.trash_meeting(id).unwrap();
+    }
+    core.delete_project(p, true).unwrap();
+    for about in [About::Meeting("pub"), About::Meeting("rh"), About::Project(p), About::Request(&asked)] {
+        assert_eq!(told(about), None, "{about:?}");
+    }
 }
 
 /// The interface is told, so that what a window keeps of the user's text goes too (the quick

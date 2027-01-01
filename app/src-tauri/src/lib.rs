@@ -324,6 +324,8 @@ fn forward_events(app: tauri::AppHandle, core: Core, mut rx: tokio::sync::broadc
                 }
                 CoreEvent::Notify { title, body, route } => notify::show(&app, title, body, route.as_deref()),
                 CoreEvent::CallEndNotify { notice, title, body } => notify::show_call_end(&app, *notice, title, body),
+                #[cfg(any(target_os = "macos", windows))]
+                CoreEvent::DataDeleted => notify::take_back(&app),
                 // A stop from the menu bar, the island, a shortcut or the voice too: the main
                 // window comes forward and takes the request, when it starts if it is new.
                 CoreEvent::StopPrompt => {

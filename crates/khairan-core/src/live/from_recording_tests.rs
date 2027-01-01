@@ -789,10 +789,15 @@ async fn a_confidential_meeting_gets_its_text_and_no_summary() {
     assert_eq!(desk.text(&m.id), Some(TextState::Waiting));
     desk.put("model", "");
     desk.put("them", THEM);
+    let mut events = desk.core.subscribe();
     desk.works().await;
     assert_eq!(desk.said(&m.id).len(), 2);
     assert_eq!(desk.status(&m.id), "done");
     assert!(desk.core.db().get_report(&m.id).unwrap().is_none());
+    let told: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|e| if let CoreEvent::Notify { body, .. } = e { Some(body) } else { None })
+        .collect();
+    assert_eq!(told, ["Réunion confidentielle"], "a notification never says its title");
 }
 
 /// A recording that cannot be transcribed is tried three times. It stays on the disk, and the user may ask again.

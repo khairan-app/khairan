@@ -97,6 +97,20 @@ pub(crate) fn show(app: &AppHandle, title: &str, body: &str, route: Option<&str>
     }
 }
 
+/// Takes back the notifications that the system still lists, once the data they speak of is deleted: they say the titles of the
+/// meetings. Those of Linux are the desktop's: the plugin keeps no hold on them.
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) fn take_back(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if mac::ready()
+        && let Err(e) = app.run_on_main_thread(mac::take_back)
+    {
+        tracing::warn!("notifications: the system still lists them: {e}");
+    }
+    #[cfg(windows)]
+    win::take_back(app);
+}
+
 /// What a click on a notification does: the route it opens, and, for a call-end notice (#1291),
 /// the notice its « Arrêter l’écoute » button stops listening for.
 #[cfg(any(target_os = "macos", windows, test))]
@@ -354,6 +368,11 @@ mod mac {
         NSUserNotificationCenter::defaultUserNotificationCenter().deliverNotification(&n);
     }
 
+    /// Takes every notification of Khairan out of Notification Center (main thread).
+    pub(super) fn take_back() {
+        NSUserNotificationCenter::defaultUserNotificationCenter().removeAllDeliveredNotifications();
+    }
+
     fn post(title: &str, body: &str, id: &str) {
         let n = notification(title, body, id);
         NSUserNotificationCenter::defaultUserNotificationCenter().deliverNotification(&n);
@@ -399,6 +418,7 @@ fn told(said: &str) -> (&str, bool) {
 #[cfg(windows)]
 mod win {
     use super::{BUTTON, Entry, ROUTES, launch, told};
+    use crate::off_main::Queue;
     use ::windows::{
         Data::Xml::Dom::{XmlDocument, XmlElement},
         Foundation::TypedEventHandler,
@@ -584,14 +604,31 @@ mod win {
     /// [`super::click_action`] says, wherever the notification is by then.
     pub(super) fn show(app: &AppHandle, title: &str, body: &str, entry: Entry, button: Option<String>) {
         let (app, title, body) = (app.clone(), title.to_string(), body.to_string());
-        // Another program of Windows draws it: never waited for on the main thread.
-        tauri::async_runtime::spawn_blocking(move || {
+        ASKED.add(move || {
             let id = ROUTES.lock().map(|mut routes| routes.push(launch(), entry)).unwrap_or_default();
             if let Err(e) = deliver(&app, &title, &body, &id, button.as_deref()) {
                 tracing::warn!("notification: {e}");
             }
         });
     }
+
+    /// Takes every notification of Khairan out of the notification centre, but those asked for since.
+    pub(super) fn take_back(app: &AppHandle) {
+        // Not under PowerShell's name, which is not Khairan's.
+        if tauri::is_dev() {
+            return;
+        }
+        let name = HSTRING::from(&app.config().identifier);
+        ASKED.add(move || {
+            if let Err(e) = ToastNotificationManager::History().and_then(|list| list.ClearWithId(&name)) {
+                tracing::warn!("notifications: the system still lists them: {e}");
+            }
+        });
+    }
+
+    /// What is asked of the notification centre, done in that order: taking back what is listed comes after every notification asked
+    /// for before it. Another program of Windows answers, in its own time: nothing else of the app waits for it.
+    static ASKED: Queue = Queue::new();
 
     fn deliver(app: &AppHandle, title: &str, body: &str, id: &str, button: Option<&str>) -> Result<()> {
         let toast = toast(title, body, id, button)?;
