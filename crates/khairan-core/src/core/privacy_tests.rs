@@ -1190,6 +1190,37 @@ fn deleting_everything_goes_on_after_what_resists() {
     }
 }
 
+/// A session that an agent keeps in its own history and that another program holds: the others go, and the user is told where it is,
+/// since nothing of Khairan's leads to it any more.
+#[test]
+fn deleting_everything_tells_of_a_session_that_stays() {
+    let run = crate::paths::runs_dir().join("_global");
+    std::fs::create_dir_all(&run).unwrap();
+    let name: String = run.to_str().unwrap().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    // With the system's own separators, as the user reads it.
+    let home = |path: &str| path.split('/').fold(crate::paths::home(), |folder, name| folder.join(name));
+    let logs = [
+        ("Claude Code", home(&format!("claude-config/projects/{name}/s-1.jsonl"))),
+        ("Codex", home("codex-home/sessions/2026/12/01/rollout-2026-12-01T09-30-00-t-1.jsonl")),
+        ("Codex", home("codex-home/sessions/2026/12/02/rollout-2026-12-02T09-30-00-t-2.jsonl")),
+    ];
+    let cwd = serde_json::json!({ "type": "session_meta", "cwd": run, "payload": { "cwd": run } });
+    for (agent, held) in &logs {
+        std::fs::create_dir_all(&run).unwrap();
+        for (_, log) in &logs {
+            std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+            std::fs::write(log, format!("{cwd}\n")).unwrap();
+        }
+        let kept = crate::paths::Kept::new(held);
+        let error = format!("{:#}", core().delete_all_data().unwrap_err());
+        let told = format!("vos données sont supprimées, sauf ceci: impossible d'effacer une session de {agent} ({}): ", held.display());
+        assert!(error.starts_with(&told), "{error}");
+        drop(kept);
+        assert_eq!(logs.iter().filter(|(_, log)| log.exists()).map(|(_, log)| log).collect::<Vec<_>>(), [held]);
+        std::fs::remove_file(held).unwrap();
+    }
+}
+
 /// Deleting a meeting, a project with its meetings, or everything, removes what the agent CLIs kept
 /// of their runs in their own history, and nothing else.
 #[test]

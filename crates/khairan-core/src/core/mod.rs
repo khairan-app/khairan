@@ -889,8 +889,8 @@ impl Core {
         let deleted = self.inner.db.delete_all()?;
         self.inner.stop_all_runs();
         self.inner.remove_auto_exports(&deleted);
-        Self::forget_every_agent_session(sessions);
         // What resists here or below does not keep the rest, and is told at the end.
+        let sessions = Self::forget_every_agent_session(sessions);
         let folders = erase(&crate::paths::runs_dir()).and(erase(&crate::paths::cache_dir())).and(erase(&crate::paths::audio_dir()));
         // The files attached to notes, and their opened copies (in the cache, removed above too).
         let attachments = crate::memo_files::remove_all();
@@ -907,7 +907,7 @@ impl Core {
         self.inner.emit(CoreEvent::MeetingsChanged);
         // The notes outside meetings went too: their lists read again.
         self.inner.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
-        let told = suggestions.and(folders).and(attachments).and(files).and(voices).and(calendars).and(vacuum);
+        let told = suggestions.and(sessions).and(folders).and(attachments).and(files).and(voices).and(calendars).and(vacuum);
         told.context("vos données sont supprimées, sauf ceci")
     }
 

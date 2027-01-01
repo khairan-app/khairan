@@ -147,7 +147,8 @@ impl Core {
         crate::maintenance::backups_outdated(&self.inner.db);
         self.inner.settle(&withdrawn);
         let (provider, session_id) = session.unwrap_or_default();
-        agents::forget_sessions(&[agents::RunTrace::new(run.clone(), provider.as_deref(), session_id.as_deref())]);
+        // What stays is in the log, here and below.
+        let _ = agents::forget_sessions(&[agents::RunTrace::new(run.clone(), provider.as_deref(), session_id.as_deref())]);
         remove_leftover(&run);
         remove_leftover(&cache);
         Ok(())
@@ -169,7 +170,7 @@ impl Core {
                 Some(agents::RunTrace::new(dir, r.agent.as_deref(), r.session_id.as_deref()))
             })
             .collect();
-        agents::forget_sessions(&traces);
+        let _ = agents::forget_sessions(&traces);
         for r in runs {
             crate::meeting_audio::remove_files(&r.id);
             for root in [crate::paths::runs_dir(), crate::paths::cache_dir()] {
@@ -181,9 +182,9 @@ impl Core {
     }
 
     /// "Delete everything": removes what the agent CLIs kept of every run folder (meetings, and
-    /// `_global` for questions about past meetings). `sessions`: those recorded, read before the
-    /// meetings were deleted.
-    pub(super) fn forget_every_agent_session(sessions: Vec<crate::db::AgentSession>) {
+    /// `_global` for questions about past meetings), and says so when a session stays. `sessions`:
+    /// those recorded, read before the meetings were deleted.
+    pub(super) fn forget_every_agent_session(sessions: Vec<crate::db::AgentSession>) -> Result<()> {
         let root = crate::paths::runs_dir();
         let runs: Vec<_> = std::fs::read_dir(&root)
             .into_iter()
@@ -197,7 +198,7 @@ impl Core {
                 Some(agents::RunTrace::new(dir, s.map(|s| s.agent.as_str()), s.map(|s| s.session_id.as_str())))
             })
             .collect();
-        agents::forget_sessions(&runs);
+        agents::forget_sessions(&runs)
     }
 
     /// Removes the folders of meetings deleted from the database, and what the agent CLIs kept
@@ -208,7 +209,7 @@ impl Core {
             .filter_map(|id| crate::paths::meeting_subdir(&crate::paths::runs_dir(), id))
             .map(|dir| agents::RunTrace::new(dir, None, None))
             .collect();
-        agents::forget_sessions(&runs);
+        let _ = agents::forget_sessions(&runs);
         for id in ids {
             crate::meeting_audio::remove_files(id);
             for root in [crate::paths::runs_dir(), crate::paths::cache_dir()] {

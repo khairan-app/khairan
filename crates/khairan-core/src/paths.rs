@@ -989,10 +989,19 @@ pub(crate) fn rename_if_within(from: &Path, to: &Path, patience: Duration, allow
 ///
 /// Why something stays, at the last try.
 pub(crate) fn remove_folder(dir: &Path) -> std::io::Result<()> {
+    while_held(|| remove_what_goes(dir))
+}
+
+/// Removes the file `path`, tried again as a folder is ([`remove_folder`]).
+pub(crate) fn remove_file(path: &Path) -> std::io::Result<()> {
+    while_held(|| std::fs::remove_file(path))
+}
+
+fn while_held(remove: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
     let start = std::time::Instant::now();
     let mut pause = Duration::from_millis(10);
     loop {
-        match remove_what_goes(dir) {
+        match remove() {
             Err(e) if (may_be_held(&e) || e.kind() == std::io::ErrorKind::DirectoryNotEmpty) && start.elapsed() < LOOKED_AT => {
                 std::thread::sleep(pause);
             }
@@ -1153,15 +1162,20 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_folder_of_a_program_that_ends_goes_with_the_others() {
+        use std::io::Read;
         let (_dir, root) = holding(&["a/one".into(), "b/two".into()]);
-        let mut working = std::process::Command::new("ping.exe")
-            .args(["-n", "2", "127.0.0.1"])
+        // It takes the folder by itself, a moment after `spawn`, and says so; it ends once its input is closed.
+        let mut working = std::process::Command::new("cmd.exe")
+            .args(["/c", "echo here& set /p wait="])
             .current_dir(root.join("a"))
-            .stdout(std::process::Stdio::null())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        working.stdout.as_mut().unwrap().read_exact(&mut [0; 4]).unwrap();
         std::fs::remove_dir_all(&root).unwrap_err();
         assert!(root.join("a").exists() && root.join("b/two").exists(), "the standard library stops there");
+        drop(working.stdin.take());
         remove_folder(&root).unwrap();
         assert!(!root.exists());
         working.wait().unwrap();

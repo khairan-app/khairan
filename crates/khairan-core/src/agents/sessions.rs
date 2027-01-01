@@ -4,8 +4,8 @@
 //! Best effort and conservative: an adapter only removes, inside its CLI's own session folder,
 //! regular files that are unambiguously one of these runs (the session id Khairan recorded, or the
 //! run folder the CLI itself recorded as its working directory). Symbolic links are neither
-//! followed nor removed, and a failure is logged, never returned: deleting a meeting does not
-//! depend on it.
+//! followed nor removed. What stays is logged, and told when everything is deleted ([`Forgotten`]):
+//! deleting a meeting does not depend on it.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -52,31 +52,39 @@ pub(crate) fn valid_session_id(id: &str) -> bool {
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Removes `path` if it is a regular file (never a link). Returns whether it was removed.
-pub(crate) fn remove_file(path: &Path) -> bool {
-    match std::fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_file() => match std::fs::remove_file(path) {
-            Ok(()) => true,
-            Err(e) => {
-                tracing::warn!("agent session file not removed ({}): {e}", path.display());
-                false
-            }
-        },
-        _ => false,
-    }
+/// What became of the sessions of some runs.
+#[derive(Debug, Default)]
+pub(crate) struct Forgotten {
+    /// How many were removed.
+    pub removed: usize,
+    /// The first file or folder that stays, and why.
+    pub stays: Option<(PathBuf, std::io::Error)>,
 }
 
-/// Removes `path` and its content if it is a directory (never a link: those met inside are not followed either).
-pub(crate) fn remove_dir(path: &Path) -> bool {
-    match std::fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_dir() => match crate::paths::remove_folder(path) {
-            Ok(()) => true,
-            Err(e) => {
-                tracing::warn!("agent session folder not removed ({}): {e}", path.display());
-                false
-            }
-        },
-        _ => false,
+impl Forgotten {
+    /// Removes the session kept in `file`, then the `folder` that goes with it, never a link (those met inside are not followed
+    /// either). One that resists does not keep the others.
+    pub(crate) fn forget(&mut self, file: &Path, folder: Option<&Path>) {
+        let found = |path: &Path| std::fs::symlink_metadata(path).ok();
+        if !found(file).is_some_and(|m| m.is_file()) {
+            return;
+        }
+        // What is held for a moment only is waited for once: there may be hundreds of sessions.
+        let removed = if self.stays.is_none() { crate::paths::remove_file(file) } else { std::fs::remove_file(file) };
+        if let Err(e) = removed {
+            return self.keep(file, e);
+        }
+        self.removed += 1;
+        if let Some(folder) = folder.filter(|folder| found(folder).is_some_and(|m| m.is_dir()))
+            && let Err(e) = crate::paths::remove_folder(folder)
+        {
+            self.keep(folder, e);
+        }
+    }
+
+    fn keep(&mut self, path: &Path, e: std::io::Error) {
+        tracing::warn!("agent session not removed ({}): {e}", path.display());
+        self.stays.get_or_insert((path.to_path_buf(), e));
     }
 }
 
@@ -125,9 +133,18 @@ mod tests {
         std::fs::write(&target, "x").unwrap();
         let link = d.path().join("link.jsonl");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert!(!remove_file(&link));
-        assert!(!remove_dir(&link));
+        let mut forgotten = Forgotten::default();
+        forgotten.forget(&link, None);
         assert!(link.exists() && target.exists());
+        // A session whose folder is a link: it goes alone.
+        let (session, kept) = (d.path().join("session.jsonl"), d.path().join("kept"));
+        std::fs::write(&session, "x").unwrap();
+        std::fs::create_dir(&kept).unwrap();
+        let folder = d.path().join("session");
+        std::os::unix::fs::symlink(&kept, &folder).unwrap();
+        forgotten.forget(&session, Some(&folder));
+        assert!(!session.exists() && folder.exists() && kept.exists());
+        assert!(forgotten.removed == 1 && forgotten.stays.is_none());
         assert!(entries(d.path(), true).iter().all(|(n, _)| n != "link.jsonl"));
     }
 }

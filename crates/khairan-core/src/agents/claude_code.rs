@@ -394,8 +394,8 @@ fn project_folder_name(cwd: &str) -> Option<String> {
 /// the one Khairan recorded, or when the file records the run folder as its working directory
 /// (sessions Khairan no longer knows the id of). Runs without a session pass
 /// `--no-session-persistence` and leave nothing.
-pub(crate) fn forget_sessions_in(config: &Path, runs: &[RunTrace]) -> usize {
-    let mut removed = 0;
+pub(crate) fn forget_sessions_in(config: &Path, runs: &[RunTrace]) -> Forgotten {
+    let mut forgotten = Forgotten::default();
     for run in runs {
         let forms = run.dir_forms();
         let known = run.session_of("claude-code");
@@ -413,16 +413,15 @@ pub(crate) fn forget_sessions_in(config: &Path, runs: &[RunTrace]) -> usize {
                         .iter()
                         .find_map(|v| v.get("cwd").and_then(Value::as_str).map(String::from))
                         .is_some_and(|cwd| forms.contains(&cwd));
-                if ours && sessions::remove_file(&path) {
-                    sessions::remove_dir(&dir.join(id));
-                    removed += 1;
+                if ours {
+                    forgotten.forget(&path, Some(&dir.join(id)));
                 }
             }
             // Only once empty: anything left is not known to be ours.
             let _ = std::fs::remove_dir(&dir);
         }
     }
-    removed
+    forgotten
 }
 
 #[async_trait]
@@ -528,8 +527,8 @@ impl AgentAdapter for ClaudeCode {
         let answer = parser.result.clone().unwrap_or_else(|| parser.texts.join("\n"));
         Ok(RunResult { answer, session_id: parser.session_id.clone(), tools_used: parser.executed_tools(), model: parser.model.clone() })
     }
-    fn forget_sessions(&self, runs: &[RunTrace]) -> usize {
-        config_dir().map_or(0, |c| forget_sessions_in(&c, runs))
+    fn forget_sessions(&self, runs: &[RunTrace]) -> Forgotten {
+        config_dir().map(|c| forget_sessions_in(&c, runs)).unwrap_or_default()
     }
 }
 
@@ -776,7 +775,7 @@ mod tests {
         std::os::unix::fs::symlink(&outside, folder.join("s-link.jsonl")).unwrap();
 
         let trace = RunTrace::new(run.clone(), Some("claude-code"), Some("s-known"));
-        assert_eq!(forget_sessions_in(&config, &[trace]), 2);
+        assert_eq!(forget_sessions_in(&config, &[trace]).removed, 2);
         assert!(!folder.join("s-known.jsonl").exists());
         assert!(!folder.join("s-known").exists(), "its subagents and tool results");
         assert!(!folder.join("s-older.jsonl").exists(), "recorded in the run folder");
@@ -789,10 +788,10 @@ mod tests {
 
         // A session id recorded for another agent does not count: only the working directory does.
         std::fs::write(folder.join("s-known.jsonl"), "{}\n").unwrap();
-        assert_eq!(forget_sessions_in(&config, &[RunTrace::new(run.clone(), Some("codex"), Some("s-known"))]), 0);
+        assert_eq!(forget_sessions_in(&config, &[RunTrace::new(run.clone(), Some("codex"), Some("s-known"))]).removed, 0);
         assert!(folder.join("s-known.jsonl").exists());
         // No Claude Code folder at all: nothing to do.
-        assert_eq!(forget_sessions_in(&home.path().join("absent"), &[RunTrace::new(run, None, None)]), 0);
+        assert_eq!(forget_sessions_in(&home.path().join("absent"), &[RunTrace::new(run, None, None)]).removed, 0);
     }
 
     #[test]

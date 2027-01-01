@@ -103,7 +103,7 @@ fn sessions_home() -> Option<PathBuf> {
 /// recorded, or when the log's first line (`session_meta`) records one of the run folders as its
 /// working directory. `codex exec` logs every run, summaries included, whose thread Khairan does
 /// not record.
-pub(crate) fn forget_sessions_in(home: &Path, runs: &[RunTrace]) -> usize {
+pub(crate) fn forget_sessions_in(home: &Path, runs: &[RunTrace]) -> Forgotten {
     let known: Vec<String> = runs.iter().filter_map(|r| r.session_of("codex")).map(|id| format!("-{id}.jsonl")).collect();
     let dirs: Vec<String> = runs.iter().flat_map(RunTrace::dir_forms).collect();
     let mut logs: Vec<(String, PathBuf)> = vec![];
@@ -116,18 +116,18 @@ pub(crate) fn forget_sessions_in(home: &Path, runs: &[RunTrace]) -> usize {
     for day in days {
         logs.extend(sessions::entries(&day, true).into_iter().filter(|(n, _)| n.starts_with("rollout-") && n.ends_with(".jsonl")));
     }
-    let mut removed = 0;
+    let mut forgotten = Forgotten::default();
     for (name, path) in logs {
         let ours = known.iter().any(|k| name.ends_with(k.as_str()))
             || sessions::first_json_lines(&path, 1).first().is_some_and(|v| {
                 v.get("type").and_then(Value::as_str) == Some("session_meta")
                     && v.pointer("/payload/cwd").and_then(Value::as_str).is_some_and(|cwd| dirs.iter().any(|d| d == cwd))
             });
-        if ours && sessions::remove_file(&path) {
-            removed += 1;
+        if ours {
+            forgotten.forget(&path, None);
         }
     }
-    removed
+    forgotten
 }
 
 /// Modèles cités dans `config.toml` (clé `model` à la racine et dans les profils).
@@ -346,8 +346,8 @@ impl AgentAdapter for Codex {
         });
         Ok(RunResult { answer, session_id, tools_used: parser.tools.clone(), model: req.model_arg().map(String::from) })
     }
-    fn forget_sessions(&self, runs: &[RunTrace]) -> usize {
-        sessions_home().map_or(0, |h| forget_sessions_in(&h, runs))
+    fn forget_sessions(&self, runs: &[RunTrace]) -> Forgotten {
+        sessions_home().map(|h| forget_sessions_in(&h, runs)).unwrap_or_default()
     }
 }
 
@@ -413,7 +413,7 @@ mod tests {
         }
 
         let trace = RunTrace::new(run.clone(), Some("codex"), Some("t-known"));
-        assert_eq!(forget_sessions_in(&codex, &[trace]), 3);
+        assert_eq!(forget_sessions_in(&codex, &[trace]).removed, 3);
         for gone in [&known, &summary, &old] {
             assert!(!gone.exists(), "{}", gone.display());
         }
@@ -423,7 +423,7 @@ mod tests {
         #[cfg(unix)]
         assert!(std::fs::symlink_metadata(day.join("rollout-2026-11-02T10-00-00-t-link.jsonl")).is_ok());
         // A thread id that could name a path is never used.
-        assert_eq!(forget_sessions_in(&codex, &[RunTrace::new(home.path().join("x"), Some("codex"), Some("../t-own"))]), 0);
+        assert_eq!(forget_sessions_in(&codex, &[RunTrace::new(home.path().join("x"), Some("codex"), Some("../t-own"))]).removed, 0);
         assert!(own.exists());
     }
 
