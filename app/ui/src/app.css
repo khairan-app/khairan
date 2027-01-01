@@ -2030,7 +2030,7 @@ input[type='checkbox'].switch:focus-visible { outline: 2px solid var(--focus); o
   html.printing .print-doc {
     display: block;
     color: #111;
-    font: 11pt/1.55 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+    font: 11pt/1.55 var(--font);
     padding: 0;
   }
   html.printing .print-doc h1 { font-size: 18pt; margin: 0 0 4pt; }
