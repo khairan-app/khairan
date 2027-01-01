@@ -1149,7 +1149,7 @@ export type WakeText = { text: string };
 /** Droits demandés par Khairan (macOS ; sous Linux, seul l'état de la capture micro / audio des apps compte). */
 /**
  * A calendar file or address of this computer (`list_calendar_sources`, Settings on Windows and Linux). A private address is a secret:
- * only its computer's name comes back, never the address nor the file's path.
+ * only its computer's name comes back, never the address nor the file's path; no label when that name is not sure.
  */
 export type CalendarSource = {
   id: string;

@@ -26,7 +26,7 @@ pub struct CalendarSource {
     /// `address`, `file`, `refused` (written by hand: neither fetched nor opened), or `list`: the user's own list on Linux, when
     /// it cannot be read.
     pub kind: String,
-    /// The computer's name of an address, the file's name; `None` when an entry written by hand is neither for sure.
+    /// The computer's name of an address, the file's name; `None` when neither is sure, even for one added in Settings.
     pub label: Option<String>,
     /// The calendar's own name, once read.
     pub name: Option<String>,

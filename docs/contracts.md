@@ -2243,7 +2243,7 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
   writing: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null /* text of a stopped meeting being written; `speakers`: the text is there, who speaks is being told apart */ };
 type CalendarSource = { id: string;
   kind: "address" | "file" | "refused" | "list" /* Linux: calendars.txt itself, when it cannot be read */;
-  label: string | null /* the computer's name of an address, the file's name; null when a line written by hand is neither for sure */;
+  label: string | null /* the computer's name of an address, the file's name; null when neither is sure (§9), even for an entry added in Settings */;
   name: string | null /* the calendar's own name, once read */;
   state: "ok" | "unreadable" | "unreachable" | "pending" | "refused" | null /* null: the sidecar has not said */;
   by_hand: boolean /* Linux: in the user's own calendars.txt only; `remove_calendar_source` leaves it */ };
@@ -4314,7 +4314,8 @@ after a failure, by the first one once 1, 5, then 15 minutes have gone by. Only 
 pipe or a device is unreadable. On Linux the files of one request are read at the same time and waited for 3 s at most together, since a mounted share may no
 longer answer: one not read by then is unreadable for this request. What its reading gives in the end is kept in memory for the next
 requests that do not get it in time either, until it is read in time, can no longer be read or leaves the list (a reading begun before that gives nothing, even if the file is
-back). A file is read once at a time, and at most 200 files are, a request before included.
+back). So a file read too late once, and whose disk then no longer answers, keeps that last copy and the state `ok`, without an end
+to it. A file is read once at a time, and at most 200 files are, a request before included.
 
 Expanding the events is bounded too (`crates/khairan-audio-common/src/ical.rs`), as an invitation or a
 subscribed calendar is not trusted: a recurrence rule with more than 366 values in one list (`BYDAY`,
@@ -4342,9 +4343,18 @@ What the core accepts, and the sidecars check again (`crates/khairan-protocol/sr
 - an entry of at most 2,048 characters; a list of at most 100 entries (those of `calendars.txt` on Linux not counted) and 64 KB.
 
 A line written by hand on Linux is read more widely, as it always was: an address with a user name or a password is fetched, and a
-path may start from the current folder. `http://` and any other scheme are refused. Such a line never gives back more than the
-computer's name of an address or the name of a file, and nothing when it is neither for sure (an `@`, a `\`, a blank or a `%` where
-a user name or a password may have been cut).
+path may start from the current folder. `http://` and any other scheme are refused.
+
+No entry, written by hand or added in Settings, gives back more than the computer's name of an address or the name of a file, and
+nothing when it is neither for sure, since a badly written user name or password may have been cut (`label` is then null):
+
+- a `\`, a blank or a control character anywhere in the address, a `%` in the computer's name, a port that is none, or several `@`
+  before the first `/`, `?` or `#`;
+- an `@` after that, unless there is none before and the computer's name is a domain name without a port (a dot at least, a last part
+  of letters): `https://mail.example.org/owa/calendar/…@example.org/…` gives `mail.example.org`;
+- a `%40` after that, when a port or a user name comes before.
+
+The sites of Google and Outlook are known, with or without the port 443: an `@` changes nothing for them.
 
 An entry's `id` is the first 8 bytes, in hexadecimal, of the SHA-256 of the entry, `webcal://`
 written `https://`. Entries with the same `id` are one calendar, listed once.

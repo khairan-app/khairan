@@ -674,6 +674,9 @@ mod tests {
             "http://zoe-log:1357 pa55@calendar.example.org/a.ics",
             "http://zoe-log:1357\tpa55@calendar.example.org/a.ics",
             "http://[zoe-log:1357]/pa55@calendar.example.org/a.ics",
+            "http://zoe.log:1357/pa55@calendar.example.org/a.ics",
+            "http://zoe.log:1357#pa55@calendar.example.org/a.ics",
+            r"http://zoe.log:1357\pa55@calendar.example.org/a.ics",
             "http://zoe-log:pa55@named.example.org/a.ics",
         ];
         std::fs::write(d.path().join("calendars.txt"), list.join("\n")).unwrap();
@@ -685,7 +688,7 @@ mod tests {
         let said = crate::log::SAID.lock().unwrap_or_else(|e| e.into_inner()).join("\n");
         assert!(said.contains("http:// address for host named.example.org"), "{said}");
         assert!(said.contains("ignoring an http:// address in calendars.txt"), "one whose host is not sure is said too: {said}");
-        for piece in ["zoe-log", "1357", "pa55"] {
+        for piece in ["zoe-log", "zoe.log", "1357", "pa55"] {
             assert!(!said.contains(piece) && !format!("{listed:?}{statuses:?}").contains(piece), "{piece}: {said}");
         }
     }
@@ -718,18 +721,69 @@ mod tests {
         assert!(linux::listed(d.path()).is_empty());
     }
 
+    /// Longest time the tests wait for what must happen: reached only when it does not.
+    const MUST_HAPPEN: Duration = Duration::from_secs(30);
+
+    /// A disk that answers only when the test says so, and tells how many readings have begun.
+    struct Disk {
+        now: Mutex<DiskNow>,
+        changed: std::sync::Condvar,
+    }
+
+    struct DiskNow {
+        begun: usize,
+        answers: bool,
+        text: Option<&'static str>,
+    }
+
+    impl Disk {
+        const fn silent(text: Option<&'static str>) -> Disk {
+            Disk { now: Mutex::new(DiskNow { begun: 0, answers: false, text }), changed: std::sync::Condvar::new() }
+        }
+
+        fn change(&self, change: impl FnOnce(&mut DiskNow)) {
+            change(&mut self.now.lock().unwrap());
+            self.changed.notify_all();
+        }
+
+        /// What the disk held when the reading began, once it answers.
+        fn read(&self) -> Option<String> {
+            let mut now = self.now.lock().unwrap();
+            now.begun += 1;
+            self.changed.notify_all();
+            let text = now.text.map(String::from);
+            let _now = self.changed.wait_timeout_while(now, MUST_HAPPEN, |now| !now.answers).unwrap();
+            text
+        }
+
+        /// Once `count` readings in all have begun.
+        fn has_begun(&self, count: usize) {
+            let (now, _) = self.changed.wait_timeout_while(self.now.lock().unwrap(), MUST_HAPPEN, |now| now.begun < count).unwrap();
+            assert_eq!(now.begun, count, "readings begun");
+        }
+
+        /// Lets the readings under way of `files` end, then is silent again.
+        fn ends(&self, files: &FilesApart) {
+            self.change(|now| now.answers = true);
+            let started = Instant::now();
+            while !files.held().under_way.is_empty() {
+                assert!(started.elapsed() < MUST_HAPPEN, "a reading goes on");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            self.change(|now| now.answers = false);
+        }
+    }
+
     /// The slow file is waited for first, until the time that it shares with the healthy one is spent.
     #[test]
     fn a_file_on_a_disk_that_no_longer_answers_holds_neither_the_request_nor_the_others_and_is_read_by_one_thread() {
-        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        static STUCK: Disk = Disk::silent(Some("read"));
         fn slow(path: &Path) -> Option<String> {
             if path.ends_with("a-stuck.ics") {
-                READS.fetch_add(1, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_secs(4));
-            } else {
-                // A healthy disk takes a moment too.
-                std::thread::sleep(Duration::from_millis(20));
+                return STUCK.read();
             }
+            // A healthy disk takes a moment too.
+            std::thread::sleep(Duration::from_millis(20));
             Some("read".into())
         }
         let files = FilesApart::default();
@@ -740,95 +794,91 @@ mod tests {
             let texts = files.read(list, Duration::from_secs(1), slow);
             assert_eq!(texts, HashMap::from([(PathBuf::from("/srv/team.ics"), "read".to_owned())]), "{request} request");
         }
-        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
-        assert_eq!(READS.load(Ordering::SeqCst), 1);
+        assert!(started.elapsed() < MUST_HAPPEN / 2, "{:?}", started.elapsed());
+        STUCK.has_begun(1);
+        STUCK.ends(&files);
     }
 
     #[test]
     fn a_file_that_is_always_slow_is_read_from_the_second_request_on() {
-        static ANSWER: Mutex<Option<&str>> = Mutex::new(Some("first"));
-        fn slow(_: &Path) -> Option<String> {
-            let answer = ANSWER.lock().unwrap().map(String::from);
-            std::thread::sleep(Duration::from_millis(400));
-            answer
-        }
+        static DISK: Disk = Disk::silent(Some("first"));
         let files = FilesApart::default();
         let path = PathBuf::from("/srv/slow.ics");
-        // A request that waits `wait`, then the time for the reading it started to end.
-        let ask = |paths: &[&PathBuf], wait: u64| {
-            let texts = files.read(paths.iter().map(|p| (*p).clone()).collect(), Duration::from_millis(wait), slow);
-            let started = Instant::now();
-            while !files.held().under_way.is_empty() && started.elapsed() < Duration::from_secs(20) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            texts.get(&path).cloned()
+        let ask = |paths: &[&PathBuf], wait: Duration| {
+            files.read(paths.iter().map(|p| (*p).clone()).collect(), wait, |_| DISK.read()).remove(&path)
         };
-        assert_eq!(ask(&[&path], 20), None);
-        *ANSWER.lock().unwrap() = Some("second");
-        assert_eq!(ask(&[&path], 20).as_deref(), Some("first"), "what the late reading gave");
-        assert_eq!(ask(&[&path], 20).as_deref(), Some("second"), "each request reads it again");
+        let begun = std::cell::Cell::new(0);
+        // A request that the disk does not answer in time, then the end of the reading that it began.
+        let late = || {
+            let text = ask(&[&path], Duration::from_millis(20));
+            begun.set(begun.get() + 1);
+            DISK.has_begun(begun.get());
+            DISK.ends(&files);
+            text
+        };
+        assert_eq!(late(), None);
+        DISK.change(|now| now.text = Some("second"));
+        assert_eq!(late().as_deref(), Some("first"), "what the late reading gave");
+        assert_eq!(late().as_deref(), Some("second"), "each request reads it again");
+        // The disk no longer answers at all: the last copy stays, however often it is asked for.
+        for _ in 0..3 {
+            assert_eq!(ask(&[&path], Duration::from_millis(20)).as_deref(), Some("second"));
+        }
+        begun.set(begun.get() + 1);
+        DISK.has_begun(begun.get());
+        DISK.ends(&files);
         // It can no longer be read: its copy goes once that is known.
-        *ANSWER.lock().unwrap() = None;
-        assert_eq!(ask(&[&path], 20).as_deref(), Some("second"));
-        assert_eq!(ask(&[&path], 20), None);
+        DISK.change(|now| now.text = None);
+        assert_eq!(late().as_deref(), Some("second"));
+        assert_eq!(late(), None);
         // Read in time, or taken out of the list: nothing of it is kept.
-        *ANSWER.lock().unwrap() = Some("third");
-        assert_eq!(ask(&[&path], 5000).as_deref(), Some("third"));
-        assert_eq!(ask(&[&path], 20), None);
+        DISK.change(|now| (now.text, now.answers) = (Some("third"), true));
+        assert_eq!(ask(&[&path], MUST_HAPPEN).as_deref(), Some("third"));
+        begun.set(begun.get() + 1);
+        DISK.change(|now| now.answers = false);
+        assert_eq!(late(), None);
         assert!(files.held().late.contains_key(&path));
-        assert_eq!(ask(&[], 20), None);
+        assert_eq!(ask(&[], Duration::ZERO), None);
         assert!(files.held().late.is_empty());
     }
 
     #[test]
     fn a_file_taken_out_of_the_list_while_it_is_read_leaves_nothing_for_when_it_is_back() {
-        static ANSWER: Mutex<&str> = Mutex::new("before");
-        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        fn slow(_: &Path) -> Option<String> {
-            READS.fetch_add(1, Ordering::SeqCst);
-            let answer = ANSWER.lock().unwrap().to_owned();
-            std::thread::sleep(Duration::from_millis(1000));
-            Some(answer)
-        }
+        static DISK: Disk = Disk::silent(Some("before"));
         let files = FilesApart::default();
         let path = PathBuf::from("/srv/slow.ics");
-        let ask =
-            |paths: &[&PathBuf]| files.read(paths.iter().map(|p| (*p).clone()).collect(), Duration::from_millis(20), slow).remove(&path);
-        let reading_ends = || {
-            let started = Instant::now();
-            while !files.held().under_way.is_empty() && started.elapsed() < Duration::from_secs(20) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
+        let ask = |paths: &[&PathBuf]| {
+            files.read(paths.iter().map(|p| (*p).clone()).collect(), Duration::from_millis(20), |_| DISK.read()).remove(&path)
         };
         assert_eq!(ask(&[&path]), None);
-        *ANSWER.lock().unwrap() = "after";
+        DISK.has_begun(1);
+        DISK.change(|now| now.text = Some("after"));
         assert_eq!(ask(&[]), None);
         assert_eq!(files.held().under_way.len(), 1, "its thread still has its place");
         // Back while that reading goes on: no second one, and the first counts for nothing.
         assert_eq!(ask(&[&path]), None);
-        assert_eq!(READS.load(Ordering::SeqCst), 1);
-        reading_ends();
+        DISK.ends(&files);
+        DISK.has_begun(1);
         assert_eq!(ask(&[&path]), None, "what was read before it left");
-        reading_ends();
+        DISK.has_begun(2);
+        DISK.ends(&files);
         assert_eq!(ask(&[&path]).as_deref(), Some("after"));
-        reading_ends();
         // The same when it is back once that reading has ended.
-        ask(&[&path]);
+        DISK.has_begun(3);
         ask(&[]);
-        reading_ends();
+        DISK.ends(&files);
         assert!(files.held().late.is_empty());
     }
 
     #[test]
     fn no_more_files_are_read_at_once_than_the_lists_may_name() {
-        fn stuck(_: &Path) -> Option<String> {
-            std::thread::sleep(Duration::from_secs(2));
-            None
-        }
+        static STUCK: Disk = Disk::silent(None);
         let files = FilesApart::default();
         let list = (0..MAX_LISTED + 20).map(|i| PathBuf::from(format!("/srv/{i}.ics"))).collect();
-        assert!(files.read(list, Duration::from_millis(50), stuck).is_empty());
+        assert!(files.read(list, Duration::from_millis(50), |_| STUCK.read()).is_empty());
         assert_eq!(files.held().under_way.len(), MAX_LISTED);
+        STUCK.has_begun(MAX_LISTED);
+        STUCK.ends(&files);
     }
 
     #[test]

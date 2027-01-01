@@ -1,10 +1,10 @@
 <script lang="ts">
   // Windows and Linux, Settings: the calendar files and https addresses whose meetings Khairan lists. A private address is a
-  // secret: once saved, the core gives back its computer's name and an id, never the address, and the field is emptied. On Linux,
-  // what the user wrote by hand in `calendars.txt` is listed too, and is theirs alone to change.
+  // secret: once saved, the core gives back an id and its computer's name when it is sure, never the address, and the field is
+  // emptied. On Linux, what the user wrote by hand in `calendars.txt` is listed too, and is theirs alone to change.
   import { onMount, tick } from 'svelte';
   import { api } from '../api';
-  import { isLinux } from '../platform';
+  import { isLinux, isWindows } from '../platform';
   import { apiError } from '../errors';
   import { t, tk } from '../i18n.svelte';
   import type { CalendarSource } from '../types';
@@ -43,16 +43,15 @@
   const KEPT = tk('Retiré des Réglages. Il reste dans cette liste, car il est aussi écrit dans votre fichier calendars.txt.');
 
   const nameOf = (s: CalendarSource) => s.name ?? s.label ?? (s.kind === 'refused' ? t('Entrée refusée') : t('Calendrier sans nom'));
-  const kindOf = (s: CalendarSource) =>
-    s.kind === 'address' && s.label
-      ? t('Adresse sur {host}', { host: s.label })
-      : s.kind === 'list'
-        ? t('Votre liste écrite à la main')
-        : s.kind === 'file' && s.label
-          ? t('Fichier {name}', { name: s.label })
-          : s.label
-            ? t('Adresse sur {host}', { host: s.label })
-            : t('Ligne écrite à la main dans calendars.txt');
+  const kindOf = (s: CalendarSource) => {
+    if (s.kind === 'list') return t('Votre liste écrite à la main');
+    if (s.label) return s.kind === 'file' ? t('Fichier {name}', { name: s.label }) : t('Adresse sur {host}', { host: s.label });
+    // Added here or not: the core keeps its computer's name to itself when it may be a piece of a password.
+    if (s.kind === 'address') return t('Adresse https://');
+    // Settings never writes a line that is refused: on Windows, where the user may write in the same list, it is theirs.
+    if (s.by_hand || (isWindows && s.kind === 'refused')) return t('Ligne écrite à la main dans calendars.txt');
+    return s.kind === 'file' ? t('Fichier .ics') : t('Ligne non reconnue');
+  };
 
   async function read() {
     clearTimeout(timer);

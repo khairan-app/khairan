@@ -211,12 +211,17 @@ pub fn label(entry: &str, style: PathStyle) -> Option<String> {
     }
 }
 
-/// Sites whose addresses hold an `@` in their path (`…/calendar/ical/camille@example.org/…`), and whose names are nobody's user name.
-const SITES_WITH_AT: [&str; 5] =
-    ["calendar.google.com", "www.google.com", "outlook.office365.com", "outlook.office.com", "outlook.live.com"];
+/// Sites whose addresses often hold an `@` in their path (`…/calendar/ical/camille@example.org/…`). Their names are nobody's user
+/// name: they are sure with a user name or the port of HTTPS before that `@` too, where any other name is not.
+const KNOWN_SITES: [&str; 5] = ["calendar.google.com", "www.google.com", "outlook.office365.com", "outlook.office.com", "outlook.live.com"];
 
-/// The [`host`] of an address when it cannot be a piece of a user name or a password, whichever way a badly written line is read:
-/// a `\`, a `/`, a `?` or a `#` of a password (`http://camille:12#3@…`) ends the computer's name before the `@` that it waits for.
+/// The [`host`] of an address when it cannot be a piece of a password, whichever way a badly written line is read: a `\`, a `/`, a
+/// `?` or a `#` of a password (`http://camille:12#3@…`) ends the computer's name before the `@` that it waits for. A password comes
+/// after a `:`: a name without any is no piece of one.
+///
+/// Many addresses hold an `@` in their path alone (`https://mail.example.org/owa/calendar/…@example.org/…`), so a domain name is
+/// then shown. Accepted: `https://camille.dupont/secret@…` shows `camille.dupont`, a user name maybe, never the password. It is also
+/// the computer that would be asked.
 fn sure_host(entry: &str) -> Option<&str> {
     let name = host(entry)?;
     let (_, rest) = entry.trim().split_once("://")?;
@@ -234,10 +239,21 @@ fn sure_host(entry: &str) -> Option<&str> {
     if !named || port.is_some_and(|p| p.parse::<u16>().is_err()) {
         return None;
     }
+    if port.is_none_or(|p| p == "443") && KNOWN_SITES.iter().any(|known| site.eq_ignore_ascii_case(known)) {
+        return Some(name);
+    }
     let (before, after) = rest.split_at(authority(rest).len());
-    let doubt =
-        before.matches('@').count() > 1 || after.contains('@') || ((port.is_some() || before.contains('@')) && after.contains("%40"));
-    (!doubt || SITES_WITH_AT.iter().any(|known| name.eq_ignore_ascii_case(known))).then_some(name)
+    let alone = port.is_none() && !before.contains('@');
+    let sure =
+        if after.contains('@') { alone && is_domain(site) } else { before.matches('@').count() <= 1 && (alone || !after.contains("%40")) };
+    sure.then_some(name)
+}
+
+/// Whether `name` is written as a domain name: two parts at least, the last one of letters (`192.168.1.10` is none).
+fn is_domain(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(parts, last)| {
+        !last.is_empty() && last.chars().all(char::is_alphabetic) && parts.split('.').all(|part| !part.is_empty())
+    })
 }
 
 /// `C:\…` or `C:/…` naming a file: no network (`\\server\…`, `\\?\UNC\…`) or device (`\\.\…`, `\\?\…`, `NUL`, `COM1`) path,
@@ -595,9 +611,10 @@ mod tests {
         assert_eq!(shown(&format!("http://camille:{SECRET}/x@{host}/a.ics")), (Err(Refusal::Insecure), None));
         assert_eq!(shown(&format!("http://camille:12/{SECRET}@{host}/a.ics")), (Err(Refusal::Insecure), None));
         assert_eq!(shown(&format!("http://{host}:8080/camille@example.org/a.ics")).1, None);
+        assert_eq!(shown(&format!("https://{host}/camille@example.org/a.ics")).1, some(host));
         // Nothing tells it from `https://camille/s3cret@…`: still read, but not named.
-        let with_at = format!("https://{host}/camille@example.org/a.ics");
-        assert_eq!(shown(&with_at), (address(&with_at), None));
+        let with_at = "https://agenda/camille@example.org/a.ics";
+        assert_eq!(shown(with_at), (address(with_at), None));
         assert_eq!(shown(&format!("ftp://{host}/{SECRET}")), (Err(Refusal::Scheme), None));
     }
 
@@ -630,6 +647,29 @@ mod tests {
             "camille#s3cret@calendar.example.org/a.ics",
             "camille:1234?s3cret@calendar.example.org/a.ics",
             "camille?s3cret@calendar.example.org/a.ics",
+            // A user name that reads as a computer's name, and its password.
+            "camille.dupont:1234/s3cret@calendar.example.org/a.ics",
+            "camille.dupont:1234#s3cret@calendar.example.org/a.ics",
+            "camille.dupont:1234?s3cret@calendar.example.org/a.ics",
+            r"camille.dupont:1234\s3cret@calendar.example.org/a.ics",
+            "camille.dupont:1234 s3cret@calendar.example.org/a.ics",
+            "camille.dupont:443/s3cret@calendar.example.org/a.ics",
+            "camille.dupont:/s3cret@calendar.example.org/a.ics",
+            "camille.dupont:s3cret/x@calendar.example.org/a.ics",
+            "camille.dupont:s3cret@pass.word/x@calendar.example.org/a.ics",
+            "camille.dupont%3A1234/s3cret@calendar.example.org/a.ics",
+            "camille.dupont:1234/s3cret%40calendar.example.org/a.ics",
+            r"camille.dupont\s3cret@calendar.example.org/a.ics",
+            // No computer's name for sure.
+            "camille.1234/s3cret@calendar.example.org/a.ics",
+            "camille.dupont2/s3cret@calendar.example.org/a.ics",
+            "camille./s3cret@calendar.example.org/a.ics",
+            ".camille/s3cret@calendar.example.org/a.ics",
+            "camille..dupont/s3cret@calendar.example.org/a.ics",
+            "192.168.1.10/camille@example.org/s3cret.ics",
+            "[2001:db8::1]/camille@example.org/s3cret.ics",
+            "calendar.example.org:8443/camille@example.org/s3cret.ics",
+            "calendar.google.com:1234/s3cret@calendar.example.org/a.ics",
             // Written with `%`.
             "camille%3A1234%40calendar.example.org/a.ics",
             "camille:1234%40calendar.example.org/a.ics",
@@ -685,12 +725,23 @@ mod tests {
                 ("calendar.example.org:8443/s3cret/a.ics", "calendar.example.org:8443"),
                 ("agenda_1.exämple.org/s3cret/a.ics", "agenda_1.exämple.org"),
                 ("calendar.example.org/camille%40example.org/a.ics", HOST),
-                // These write an `@` in the path of every calendar, and are nobody's user name.
+                // An `@` in the path alone: a company's Exchange, Nextcloud.
+                ("mail.example.org/owa/calendar/s3cret@example.org/s3cret/calendar.ics", "mail.example.org"),
+                ("cloud.example.org/remote.php/dav/calendars/camille@example.org/s3cret?export", "cloud.example.org"),
+                ("agenda.exämple.org/camille@example.org/a.ics?user=camille@example.org#s3cret", "agenda.exämple.org"),
+                // A known site is nobody's user name.
+                ("calendar.google.com:443/calendar/ical/camille@example.org/private-s3cret/basic.ics", "calendar.google.com:443"),
+                ("camille:s3cret@Calendar.Google.com/calendar/ical/camille@example.org/a.ics", "Calendar.Google.com"),
                 ("calendar.google.com/calendar/ical/camille@example.org/private-s3cret/basic.ics", "calendar.google.com"),
                 ("outlook.office365.com/owa/calendar/s3cret@example.org/s3cret/calendar.ics", "outlook.office365.com"),
             ] {
                 check(&format!("{scheme}://{rest}"), Some(name));
             }
+        }
+        // Accepted: a user name that reads as a computer's name, which is also what is asked for. Its password never.
+        for end in ['/', '?', '#'] {
+            let line = format!("https://camille.dupont{end}s3cret@calendar.example.org/a.ics");
+            assert_eq!(label(&line, PathStyle::host()).as_deref(), Some("camille.dupont"), "{line}");
         }
         // Neither a file nor an address for sure.
         for line in ["~/https://camille:1234@calendar.example.org", "camille:1234@calendar.example.org", "https:/camille:1234@s3cret"] {
