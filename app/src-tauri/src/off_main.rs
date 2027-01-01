@@ -8,25 +8,38 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 type Job = Box<dyn FnOnce() + Send>;
 
-static QUEUE: LazyLock<UnboundedSender<Job>> = LazyLock::new(|| {
-    let (tx, mut rx) = unbounded_channel::<Job>();
-    tauri::async_runtime::spawn(async move {
-        while let Some(job) = rx.recv().await {
-            // Blocking pool, inside the runtime (the core may spawn tasks). One at a time.
-            if let Err(e) = tauri::async_runtime::spawn_blocking(job).await {
-                tracing::warn!("background action failed: {e}");
-            }
+/// Jobs run one at a time, in the order they were given, and never on the thread that gives them.
+pub(crate) struct Queue(LazyLock<UnboundedSender<Job>>);
+
+impl Queue {
+    pub(crate) const fn new() -> Self {
+        Self(LazyLock::new(|| {
+            let (tx, mut rx) = unbounded_channel::<Job>();
+            tauri::async_runtime::spawn(async move {
+                while let Some(job) = rx.recv().await {
+                    // Blocking pool, inside the runtime (the core may spawn tasks). One at a time.
+                    if let Err(e) = tauri::async_runtime::spawn_blocking(job).await {
+                        tracing::warn!("background action failed: {e}");
+                    }
+                }
+            });
+            tx
+        }))
+    }
+
+    pub(crate) fn add(&self, job: impl FnOnce() + Send + 'static) {
+        if self.0.send(Box::new(job)).is_err() {
+            tracing::warn!("background action dropped: the queue is closed");
         }
-    });
-    tx
-});
+    }
+}
+
+static CORE: Queue = Queue::new();
 
 /// Runs `job` off the main thread, after the jobs queued before it: two clicks on a check item
 /// reach the core in the order they were made.
 pub(crate) fn queue(job: impl FnOnce() + Send + 'static) {
-    if QUEUE.send(Box::new(job)).is_err() {
-        tracing::warn!("background action dropped: the queue is closed");
-    }
+    CORE.add(job);
 }
 
 #[cfg(test)]
@@ -53,5 +66,17 @@ mod tests {
         release.send(()).unwrap();
         let wait = || ran.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!((wait(), wait()), (1, 2));
+    }
+
+    #[test]
+    fn a_queue_that_waits_does_not_hold_another() {
+        static WAITS: Queue = Queue::new();
+        static GOES_ON: Queue = Queue::new();
+        let (release, held) = channel::<()>();
+        let (done, ran) = channel();
+        WAITS.add(move || held.recv_timeout(Duration::from_secs(10)).unwrap());
+        GOES_ON.add(move || done.send(()).unwrap());
+        ran.recv_timeout(Duration::from_secs(5)).unwrap();
+        release.send(()).unwrap();
     }
 }

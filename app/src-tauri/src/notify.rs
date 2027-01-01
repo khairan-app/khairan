@@ -15,8 +15,6 @@
 //! - Linux: the plugin reports the click (`tap`) to the handler registered by [`init`]; the route
 //!   travels in `extra`.
 
-#[cfg(any(windows, test))]
-use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::AppHandle;
 #[cfg(any(target_os = "macos", windows))]
 use tauri::Manager;
@@ -417,23 +415,10 @@ fn told(said: &str) -> (&str, bool) {
     said.strip_prefix(BUTTON).map_or((said, false), |id| (id, true))
 }
 
-/// Shows a notification asked for when those of before had been taken back `asked` times, unless they were again since: what shows
-/// one and what takes them all back do not wait for each other. Taken back at once when that came as it was being shown.
-#[cfg(any(windows, test))]
-fn show_in_time(asked: u64, taken_back: &AtomicU64, show: impl FnOnce(), take_back: impl FnOnce()) {
-    let too_late = || taken_back.load(Ordering::SeqCst) != asked;
-    if too_late() {
-        return;
-    }
-    show();
-    if too_late() {
-        take_back();
-    }
-}
-
 #[cfg(windows)]
 mod win {
-    use super::{AtomicU64, BUTTON, Entry, Ordering, ROUTES, launch, show_in_time, told};
+    use super::{BUTTON, Entry, ROUTES, launch, told};
+    use crate::off_main::Queue;
     use ::windows::{
         Data::Xml::Dom::{XmlDocument, XmlElement},
         Foundation::TypedEventHandler,
@@ -619,40 +604,31 @@ mod win {
     /// [`super::click_action`] says, wherever the notification is by then.
     pub(super) fn show(app: &AppHandle, title: &str, body: &str, entry: Entry, button: Option<String>) {
         let (app, title, body) = (app.clone(), title.to_string(), body.to_string());
-        let asked = TAKEN_BACK.load(Ordering::SeqCst);
-        // Another program of Windows draws it: never waited for on the main thread.
-        tauri::async_runtime::spawn_blocking(move || {
-            let show = || {
-                let id = ROUTES.lock().map(|mut routes| routes.push(launch(), entry)).unwrap_or_default();
-                if let Err(e) = deliver(&app, &title, &body, &id, button.as_deref()) {
-                    tracing::warn!("notification: {e}");
-                }
-            };
-            show_in_time(asked, &TAKEN_BACK, show, || empty_the_list(&app));
+        ASKED.add(move || {
+            let id = ROUTES.lock().map(|mut routes| routes.push(launch(), entry)).unwrap_or_default();
+            if let Err(e) = deliver(&app, &title, &body, &id, button.as_deref()) {
+                tracing::warn!("notification: {e}");
+            }
         });
     }
 
-    /// Takes every notification of Khairan out of the notification centre.
+    /// Takes every notification of Khairan out of the notification centre, but those asked for since.
     pub(super) fn take_back(app: &AppHandle) {
-        TAKEN_BACK.fetch_add(1, Ordering::SeqCst);
-        let app = app.clone();
-        // Another program of Windows holds the list: never waited for on the main thread.
-        tauri::async_runtime::spawn_blocking(move || empty_the_list(&app));
-    }
-
-    /// How many times the notifications were taken back: what is still to be shown was asked for before the last one, or after.
-    static TAKEN_BACK: AtomicU64 = AtomicU64::new(0);
-
-    fn empty_the_list(app: &AppHandle) {
         // Not under PowerShell's name, which is not Khairan's.
         if tauri::is_dev() {
             return;
         }
         let name = HSTRING::from(&app.config().identifier);
-        if let Err(e) = ToastNotificationManager::History().and_then(|list| list.ClearWithId(&name)) {
-            tracing::warn!("notifications: the system still lists them: {e}");
-        }
+        ASKED.add(move || {
+            if let Err(e) = ToastNotificationManager::History().and_then(|list| list.ClearWithId(&name)) {
+                tracing::warn!("notifications: the system still lists them: {e}");
+            }
+        });
     }
+
+    /// What is asked of the notification centre, done in that order: taking back what is listed comes after every notification asked
+    /// for before it. Another program of Windows answers, in its own time: nothing else of the app waits for it.
+    static ASKED: Queue = Queue::new();
 
     fn deliver(app: &AppHandle, title: &str, body: &str, id: &str, button: Option<&str>) -> Result<()> {
         let toast = toast(title, body, id, button)?;
@@ -688,28 +664,7 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUTTON, ClickAction, Entry, Routes, click_action, for_xml, show_in_time, started_for_a_click, told};
-    use std::{
-        cell::RefCell,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
-    /// A notification asked for before everything is deleted does not stay after it, wherever Windows was with it.
-    #[test]
-    fn a_notification_does_not_outlive_what_it_tells_of() {
-        let done = |before: u64, meanwhile: u64| {
-            let (taken_back, done) = (AtomicU64::new(7 + before), RefCell::new(vec![]));
-            let show = || {
-                done.borrow_mut().push("shown");
-                taken_back.fetch_add(meanwhile, Ordering::SeqCst);
-            };
-            show_in_time(7, &taken_back, show, || done.borrow_mut().push("taken back"));
-            done.into_inner()
-        };
-        assert_eq!(done(0, 0), ["shown"]);
-        assert_eq!(done(0, 1), ["shown", "taken back"]);
-        assert_eq!(done(1, 0), [""; 0]);
-    }
+    use super::{BUTTON, ClickAction, Entry, Routes, click_action, for_xml, started_for_a_click, told};
 
     /// A title copied from Word or PowerPoint may hold a vertical tab, their line break, and a message the colours of a terminal.
     #[test]
