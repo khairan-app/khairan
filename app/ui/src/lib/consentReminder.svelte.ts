@@ -11,11 +11,11 @@ import { projects } from './projects.svelte';
 import { copyText, toast } from './ui.svelte';
 import { t } from './i18n.svelte';
 
-const KEY = 'steno.live.dismissed';
+export const DISMISSED_KEY = 'steno.live.dismissed';
 
 function stored(): Record<string, unknown> {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    const v: unknown = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '{}');
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
   } catch {
     return {};
@@ -34,7 +34,7 @@ if (typeof window !== 'undefined') {
   // Hidden in the other window: `storage` fires there; `focus` covers a webview that missed it.
   const reload = () => (consentReminder.dismissed = read());
   window.addEventListener('storage', (e) => {
-    if (e.key === KEY || e.key === null) reload();
+    if (e.key === DISMISSED_KEY || e.key === null) reload();
   });
   window.addEventListener('focus', reload);
 }
@@ -48,7 +48,7 @@ export function showConsentReminder(s: Pick<LiveState, 'meeting' | 'state'>): bo
 export function dismissConsent(meetingId: string): void {
   consentReminder.dismissed = meetingId;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...stored(), consent: meetingId }));
+    localStorage.setItem(DISMISSED_KEY, JSON.stringify({ ...stored(), consent: meetingId }));
   } catch {
     // Storage unavailable: hidden in this window only.
   }
@@ -58,7 +58,7 @@ export function dismissConsent(meetingId: string): void {
 export function forgetDismissed(): void {
   consentReminder.dismissed = null;
   try {
-    localStorage.removeItem(KEY);
+    localStorage.removeItem(DISMISSED_KEY);
   } catch {
     // Storage unavailable: nothing was kept.
   }

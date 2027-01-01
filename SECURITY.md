@@ -137,7 +137,10 @@ the system and the administrators.
   Khairan takes it away each time WebView2 starts again, and with "Delete everything": the addresses of the pages
   shown, which hold the titles of the meetings and the words you searched, the list of the files saved as a PDF, and the
   report of a page that crashed, which may hold pieces of what it showed. Khairan 2.1.0 and 2.1.1 left all of this there,
-  what you typed included: the first start of a later version takes it away.
+  what you typed included: the first start of a later version takes it away. What the pages keep by themselves (the theme, a
+  text being typed, the last meetings opened) is in the same folder, in a file where WebView2 adds each change at the end, so that a
+  text already sent or cleared can stay in it for a while: "Delete everything" erases this file too, and only the choices of display
+  are written again.
 - **"Delete everything"** (Settings → Privacy) deletes every meeting (transcript, speakers,
   notes, requests, summaries and their versions, decisions, actions, context, attached
   documents, participants), every note outside meetings (with its tags, references and attached files, `files/`), every

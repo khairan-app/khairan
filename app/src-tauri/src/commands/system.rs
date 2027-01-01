@@ -174,15 +174,19 @@ pub(crate) async fn doctor(st: State<'_, AppState>) -> R<Vec<DoctorItem>> {
 pub(crate) async fn delete_all_data(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<()> {
     main_window_only(&window)?;
     let core = st.core.clone();
-    let deleted = tauri::async_runtime::spawn_blocking(move || core.delete_all_data()).await.map_err(|e| e.to_string())?.map_err(er);
-    // Asked too when the core answers that a file of its own stays there, which is then what the user reads.
     #[cfg(windows)]
-    if let Err(why) = crate::engine_memory::forget(&window).await {
+    let mut said = core.subscribe();
+    let deleted = tauri::async_runtime::spawn_blocking(move || core.delete_all_data()).await.map_err(|e| e.to_string())?.map_err(er);
+    // Asked too when the core answers that a file of its own stays there, which is then what the user reads, and not when it refused.
+    #[cfg(windows)]
+    if crate::engine_memory::data_is_gone(&mut said)
+        && let Err(why) = crate::engine_memory::forget_all(&window).await
+    {
         tracing::warn!("the engine of the pages still remembers them: {why}");
         return deleted.and(Err(khairan_core::i18n::tr(
             st.core.settings().lang(),
-            "Vos données sont supprimées, sauf les adresses des pages ouvertes, que Windows garde encore avec le titre des réunions. Quittez Khairan et ouvrez-le de nouveau pour les effacer.",
-            "Your data is deleted, except the addresses of the pages opened, which Windows still keeps with the titles of the meetings. Quit Khairan and open it again to erase them.",
+            "Vos données sont supprimées, sauf ce que Windows garde encore des pages ouvertes (leurs adresses, qui contiennent le titre des réunions, ou d’anciens brouillons). Quittez Khairan, ouvrez-le de nouveau, puis recommencez « Tout supprimer ».",
+            "Your data is deleted, except what Windows still keeps of the pages opened (their addresses, which hold the titles of the meetings, or old drafts). Quit Khairan, open it again, then choose “Delete everything” once more.",
         )));
     }
     deleted

@@ -14,14 +14,22 @@ import PrivacySection from '../../routes/settings/PrivacySection.svelte';
 // remembered here and there (#427, #1292), whose ids hold the date and the title of meetings that are gone.
 
 const heard = vi.hoisted(() => new Map<string, () => void>());
-/** What the core does: it says that its data is gone, then the command answers, with an error when something else stays there. */
-const core = vi.hoisted(() => ({ erases: true, refusal: '' }));
+/**
+ * What the app does: the core says that its data is gone, then the command answers, with an error when something else stays there.
+ * On Windows, the engine of the pages erases in between the whole of what they keep. Served to a browser, its events may be lost.
+ */
+const does = { erases: true, told: true, refusal: '', engine: false };
+const core = vi.hoisted(() => ({}) as typeof does);
+const people = vi.hoisted(() => ({ names: [] as string[] }));
 const mocks = vi.hoisted(() => ({
   deleteAllData: vi.fn(async () => {
-    if (core.erases) heard.get('steno://data-deleted')?.();
+    if (core.erases) people.names = [];
+    if (core.erases && core.told) heard.get('steno://data-deleted')?.();
+    if (core.engine) localStorage.clear();
     if (core.refusal) throw core.refusal;
     return null;
   }),
+  listRememberedVoices: vi.fn(async () => people.names.map((name, id) => ({ id, name }))),
   deviceSyncStatus: vi.fn(async () => ({ devices: [] as unknown[] })),
 }));
 const confirm = vi.hoisted(() => vi.fn(async (_: { message: string }) => true));
@@ -44,6 +52,8 @@ beforeEach(() => {
   opened.ids = [];
   consentReminder.dismissed = null;
   homeDraft.text = '';
+  Object.assign(core, does);
+  people.names = [];
   // As the main window does, whatever screen it shows.
   stop = initDataDeleted();
 });
@@ -53,12 +63,13 @@ afterEach(() => {
   stop();
   document.body.innerHTML = '';
   toasts.list = [];
-  Object.assign(core, { erases: true, refusal: '' });
   mocks.deleteAllData.mockClear();
+  mocks.listRememberedVoices.mockClear();
   confirm.mockClear();
 });
-function wipe() {
+async function wipe() {
   component = mount(PrivacySection, { target: document.body, props: { settings: defaultSettings() } });
+  for (const name of people.names) await vi.waitFor(() => expect(document.body.textContent).toContain(name));
   flushSync();
   [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Tout supprimer'))?.click();
   return vi.waitFor(() => expect(mocks.deleteAllData).toHaveBeenCalled());
@@ -96,6 +107,41 @@ describe('Delete all data', () => {
     await wipe();
     await vi.waitFor(() => expect(toasts.list.map((x) => x.text)).toContain(core.refusal));
     expect(kept()).toEqual([]);
+  });
+
+  it.each([
+    ['has erased the whole of it', { engine: true }],
+    ['says that something stays there', { engine: true, refusal: 'Vos données sont supprimées, sauf les adresses des pages ouvertes.' }],
+    ['leaves it to the pages', {}],
+  ])('keeps how the user likes their screens when the engine of the pages %s', async (_, engine) => {
+    use();
+    const choices = { 'steno.language': 'en', 'khairan.notes.sort': 'title' };
+    for (const [key, choice] of Object.entries(choices)) localStorage.setItem(key, choice);
+    Object.assign(core, engine);
+    await wipe();
+    await vi.waitFor(() => expect(toasts.list).toHaveLength(1));
+    expect({ ...localStorage }).toEqual(choices);
+  });
+
+  it('forgets it although the event of the deletion was lost', async () => {
+    use();
+    core.told = false;
+    await wipe();
+    await vi.waitFor(() => expect(toasts.list.map((x) => x.text)).toContain('Toutes les données ont été supprimées.'));
+    expect(kept()).toEqual([]);
+    expect(homeDraft.text).toBe('');
+  });
+
+  it.each([
+    ['no longer shows the voices that are gone when something else stays there', true, false],
+    ['still shows them when nothing was deleted', false, true],
+  ])('%s', async (_, erases, shown) => {
+    people.names = ['Alma Vernier'];
+    Object.assign(core, { erases, refusal: 'Un fichier est tenu par un autre programme.' });
+    await wipe();
+    await vi.waitFor(() => expect(toasts.list.map((x) => x.text)).toContain(core.refusal));
+    await vi.waitFor(() => expect(mocks.listRememberedVoices).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(document.body.textContent?.includes('Alma Vernier')).toBe(shown));
   });
 
   it('keeps it when nothing was deleted', async () => {
