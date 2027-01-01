@@ -166,6 +166,44 @@ pub struct PrepAnswer {
     pub answer: String,
 }
 
+/// Marks the user among the people of `events`, by the `name` in their settings: a file, or the address of most calendars, does
+/// not say whose it is, and the user would be a guest more in each of their meetings. Nothing changes where the calendar says it.
+pub(crate) fn mark_the_user(events: &mut [CalendarEvent], name: &str) {
+    let user = words_of(name);
+    if user.is_empty() {
+        return;
+    }
+    for event in events.iter_mut().filter(|e| !e.attendees.iter().any(|a| a.me)) {
+        for a in &mut event.attendees {
+            // A directory may add a company or a department to a name: the address then gives it alone.
+            let in_address = a.email.as_deref().map(name_from_email);
+            a.me = [a.name.as_deref(), in_address.as_deref()].into_iter().flatten().any(|n| words_of(n) == user);
+        }
+    }
+}
+
+/// The words of a name without their order, accents or capitals, nor what stands in brackets: a company's directory writes
+/// « LÉON Zoé (EXT) ». A name in two parts is two words, as in an address.
+fn words_of(name: &str) -> Vec<String> {
+    let mut bracketed = false;
+    let name: String = name
+        .chars()
+        .map(|c| {
+            match c {
+                '(' | '[' => bracketed = true,
+                ')' | ']' => bracketed = false,
+                '-' => {}
+                _ if !bracketed => return c,
+                _ => {}
+            }
+            ' '
+        })
+        .collect();
+    let mut words: Vec<String> = crate::text::normalize(&name).split_whitespace().map(String::from).collect();
+    words.sort_unstable();
+    words
+}
+
 /// Invités d'un événement, sans l'utilisateur lui-même ni ceux qui ont décliné.
 pub(crate) fn participants_from_event(ev: &CalendarEvent) -> Vec<Participant> {
     let mut out: Vec<Participant> = vec![];
@@ -279,7 +317,8 @@ impl crate::core::Core {
             .unwrap_or_default();
         permissions.insert("calendar".into(), state.into());
         self.inner.db.set_runtime("permissions", &serde_json::Value::Object(permissions).to_string())?;
-        let events = if state == "granted" { checked_events(events) } else { Vec::new() };
+        let mut events = if state == "granted" { checked_events(events) } else { Vec::new() };
+        mark_the_user(&mut events, &self.settings().profile.name);
         *self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner()) = events;
         Ok(())
     }
@@ -540,6 +579,44 @@ mod tests {
         let p = participants_from_event(&e);
         assert_eq!(p.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Marie Dupont", "Paul Martin"]);
         assert_eq!(p[0].source, "calendar");
+    }
+
+    /// A file of Outlook does not say whose it is, and nor does the address of most calendars.
+    #[test]
+    fn the_user_is_known_by_the_name_in_their_settings() {
+        let (start, end) = ("2026-11-27T10:00:00+01:00", "2026-11-27T10:30:00+01:00");
+        let guests = |own: &str, people: &[(&str, &str, &str, bool)]| {
+            let mut events = vec![ev("Point", start, end, people)];
+            mark_the_user(&mut events, own);
+            participants_from_event(&events[0]).into_iter().map(|p| p.name).collect::<Vec<_>>()
+        };
+        let paul = ("Paul Martin", "paul.martin@exemple.fr", "accepted", false);
+        // As a directory writes it, with what it adds, without its accents, or as their address gives it.
+        for me in [
+            ("Zoé Léon", "zleon@exemple.fr", "accepted", false),
+            ("LEON Zoe", "", "pending", false),
+            ("Léon, Zoé", "", "accepted", false),
+            ("", "zoe.leon@exemple.fr", "accepted", false),
+            ("zoe.leon@exemple.fr", "zoe.leon@exemple.fr", "accepted", false),
+            ("LÉON Zoé (EXT)", "zleon@exemple.fr", "accepted", false),
+            ("[Cygne] Zoé Léon", "", "accepted", false),
+            ("LÉON Zoé - Cygne", "zoe.leon@exemple.fr", "accepted", false),
+        ] {
+            assert_eq!(guests("Zoé Léon", &[me, paul]), ["Paul Martin"], "{me:?}");
+        }
+        // A name in two parts, which their address cuts.
+        for me in [("", "zoe-anne.leon@exemple.fr", "accepted", false), ("LÉON Zoé Anne", "zaleon@exemple.fr", "accepted", false)] {
+            assert_eq!(guests("Zoé-Anne Léon", &[me, paul]), ["Paul Martin"], "{me:?}");
+            assert_eq!(guests("Zoé Léon", &[me, paul]).len(), 2, "{me:?}");
+        }
+        // Neither half a name, nor another person, nor anybody when no name was given.
+        assert_eq!(guests("Zoé", &[("Zoé Léon", "", "accepted", false), paul]), ["Zoé Léon", "Paul Martin"]);
+        assert_eq!(guests("Zoé Léon", &[("Zoé Léonard", "", "accepted", false), paul]), ["Zoé Léonard", "Paul Martin"]);
+        assert_eq!(guests("Zoé Léon", &[("Salle 2 (Zoé Léon)", "", "accepted", false), paul]), ["Salle 2 (Zoé Léon)", "Paul Martin"]);
+        assert_eq!(guests("  ", &[("", "", "accepted", false), paul]), ["Paul Martin"]);
+        // Somebody of the same name stays when the calendar already says who the user is.
+        let same = ("Zoé Léon", "zoe.leon@autre.exemple.fr", "accepted", false);
+        assert_eq!(guests("Zoé Léon", &[("", "zl@exemple.fr", "accepted", true), same]), ["Zoé Léon"]);
     }
 
     #[test]

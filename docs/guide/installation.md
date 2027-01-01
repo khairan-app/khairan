@@ -357,8 +357,10 @@ only reads: nothing is written to a calendar. A secret address is kept on this c
 never shown again. An address is read again when the calendars are next asked for, 10 minutes after its last
 reading at the earliest; one that failed, 1, 5, then 15 minutes after its last try at the earliest. The first 100
 entries are read, up to 64 MB a calendar; a file must be on a drive of this computer, not on the network.
-Windows' accounts are not read: to be recognised as "me" among a meeting's guests, set the `KHAIRAN_EMAIL`
-[environment variable](../environment-variables.md) to your address (several: comma-separated) and open Khairan again.
+Windows' accounts are not read: Khairan knows you among a meeting's guests by your name, as given in Settings →
+Profile, or by the secret address of your Google calendar, unless the list also has someone else's. If you are still one of
+your own guests, set the `KHAIRAN_EMAIL` [environment variable](../environment-variables.md) to all your addresses
+(comma-separated) and open Khairan again.
 
 **Where things are.** The app and its command line are in `%LOCALAPPDATA%\Programs\Khairan`; your
 notes, meetings, settings and speech models in `%LOCALAPPDATA%\Khairan`. The command line is not in

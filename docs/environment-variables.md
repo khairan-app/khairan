@@ -25,7 +25,7 @@ Linux).
 | `KHAIRAN_TAP_MODE` | both sidecars | apps | `global` captures all of the computer's audio output except Sténo, instead of the call apps only (plan B when an app plays its audio through a process Sténo does not recognise). |
 | `KHAIRAN_VAD` | both sidecars | Silero | `energy` uses an energy-based voice detector instead of Silero. |
 | `KHAIRAN_AEC` | Linux sidecar | automatic | `0` turns echo cancellation off, `1` forces it on (default: on only when the default output is not a headset). |
-| `KHAIRAN_EMAIL` | Linux and Windows sidecars | Linux: GNOME online accounts; Windows: none | Your address(es), comma-separated, to recognise you among a calendar event's attendees. |
+| `KHAIRAN_EMAIL` | Linux and Windows sidecars | the address of your Google calendar, when its secret address is in the list and nobody else's is; Linux: GNOME online accounts too | All your addresses, comma-separated, to recognise you among a calendar event's attendees when neither these nor your name in the settings do. |
 | `KHAIRAN_CANARY_UNITS` | macOS sidecar | GPU | `ane` loads the end-of-meeting Canary model on the Neural Engine instead of the GPU. Not advised: on the machines tried, loading on the Neural Engine took over 30 minutes. |
 | `KHAIRAN_SOURCE_DIR` | core | the clone the binary was built from | For a build from source: the clone that Settings → Updates → "Install" moves to the new version and builds again. Must hold `.git` and a `Makefile`. |
 

@@ -80,7 +80,8 @@ impl Session {
     /// hold its meetings (the count of removals has moved, or it names a calendar no longer listed): it is not kept, and the
     /// request is sent again. One that names such a calendar while a request was given up is taken for that request's, late:
     /// ignored, the request sent still waits for its own.
-    pub(super) fn on_calendar_answer(&mut self, events: Vec<CalendarEvent>, sources: Vec<khairan_protocol::CalendarSourceStatus>) {
+    pub(super) fn on_calendar_answer(&mut self, mut events: Vec<CalendarEvent>, sources: Vec<khairan_protocol::CalendarSourceStatus>) {
+        crate::planning::mark_the_user(&mut events, &self.inner.settings().profile.name);
         let removed = crate::calendar_sources::names_a_removed_calendar(&sources);
         let changes = self.inner.calendar_list_changes.load(Ordering::SeqCst);
         let answers_the_sent = self.calendar.sent.as_ref().is_some_and(|s| s.list_changes == changes);

@@ -19,7 +19,7 @@
 //! warning in the log naming only its host (`entry_source`).
 //!
 //! « moi » : participant dont l'adresse est celle d'un compte en ligne de GNOME
-//! (`~/.config/goa-1.0/accounts.conf`) ou de `KHAIRAN_EMAIL`.
+//! (`~/.config/goa-1.0/accounts.conf`), de `KHAIRAN_EMAIL` ou, à défaut, du seul agenda Google dont l'adresse secrète est dans la liste.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -27,7 +27,7 @@ use std::time::Instant;
 use jiff::ZonedDateTime;
 
 use khairan_audio_common::calendar::{
-    self, MAX_LIST_BYTES, MAX_SOURCE_BYTES, Source, UrlCache, calname, list_entries, to_events, warn_source,
+    self, MAX_LIST_BYTES, MAX_SOURCE_BYTES, Source, UrlCache, calname, list_entries, own_addresses, to_events, warn_source,
 };
 use khairan_audio_common::calendar::{URL_TIMEOUT, URL_WAIT, read_source_file};
 use khairan_audio_common::ical;
@@ -86,11 +86,8 @@ pub(crate) fn goa_emails(text: &str) -> Vec<String> {
 }
 
 fn my_emails() -> Vec<String> {
-    let mut v = std::fs::read_to_string(config_dir().join("goa-1.0/accounts.conf")).map(|t| goa_emails(&t)).unwrap_or_default();
-    if let Some(e) = khairan_audio_common::env::var("EMAIL") {
-        v.extend(e.split(',').map(|x| x.trim().to_lowercase()).filter(|x| x.contains('@')));
-    }
-    v
+    let accounts = std::fs::read_to_string(config_dir().join("goa-1.0/accounts.conf")).map(|t| goa_emails(&t)).unwrap_or_default();
+    own_addresses(accounts, khairan_audio_common::env::var("EMAIL").as_deref(), &user_entries())
 }
 
 fn eds_name(uid: &str) -> Option<String> {

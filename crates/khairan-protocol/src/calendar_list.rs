@@ -171,6 +171,36 @@ pub fn host(entry: &str) -> Option<&str> {
     (!name.is_empty() && !name.contains(char::is_whitespace)).then_some(name)
 }
 
+/// Whose calendar a secret address of Google is, when it is somebody's own one: its path holds their e-mail address
+/// (`https://calendar.google.com/calendar/ical/camille%40example.org/private-…/basic.ics`). One made beside their own
+/// (`…@group.calendar.google.com`) or a public one says nothing of who reads it.
+pub fn owner(entry: &str) -> Option<String> {
+    let site = host(entry)?;
+    if !["calendar.google.com", "www.google.com"].iter().any(|g| site.eq_ignore_ascii_case(g)) {
+        return None;
+    }
+    let (_, rest) = entry.trim().split_once("://")?;
+    let mut path = rest.split('/').skip(1);
+    if (path.next(), path.next()) != (Some("calendar"), Some("ical")) {
+        return None;
+    }
+    let address = percent_decoded(path.next()?)?.to_lowercase();
+    let (name, domain) = address.split_once('@')?;
+    let somebody = !name.is_empty() && !domain.is_empty() && !domain.contains('@') && !domain.ends_with("calendar.google.com");
+    (somebody && path.next()?.starts_with("private-")).then_some(address)
+}
+
+/// `camille%40example.org` as it reads; `None` when it is badly written.
+fn percent_decoded(text: &str) -> Option<String> {
+    let mut parts = text.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        bytes.push(u8::from_str_radix(part.get(..2)?, 16).ok()?);
+        bytes.extend_from_slice(&part.as_bytes()[2..]);
+    }
+    String::from_utf8(bytes).ok()
+}
+
 /// The last part of a path: `\` separates names on Windows only.
 pub fn file_name(path: &str, style: PathStyle) -> &str {
     let separator = |c: char| c == '/' || (c == '\\' && style == PathStyle::Windows);
@@ -301,6 +331,42 @@ mod tests {
         match check(entry, style) {
             Err(why) => why,
             Ok(_) => panic!("accepted: {entry}"),
+        }
+    }
+
+    #[test]
+    fn a_secret_address_of_google_says_whose_own_calendar_it_is() {
+        let secret = "private-0123456789abcdef0123456789abcdef/basic.ics";
+        let at = |id: &str| owner(&format!("https://calendar.google.com/calendar/ical/{id}/{secret}"));
+        assert_eq!(at("camille.martin%40example.org").as_deref(), Some("camille.martin@example.org"));
+        assert_eq!(at("Camille%2Bteam%40Example.org").as_deref(), Some("camille+team@example.org"));
+        assert_eq!(at("camille@example.org").as_deref(), Some("camille@example.org"));
+        let old = format!(" webcal://WWW.google.com/calendar/ical/camille%40example.org/{secret}");
+        assert_eq!(owner(&old).as_deref(), Some("camille@example.org"));
+        // A calendar made beside one's own, a room, holidays, and what is no address: nobody's.
+        for id in [
+            "0a1b2c%40group.calendar.google.com",
+            "room-1%40resource.calendar.google.com",
+            "fr.french%23holiday%40group.v.calendar.google.com",
+            "%40",
+            "a%40",
+            "%4",
+            "%zz%40example.org",
+            "a%40b%40c",
+            "",
+        ] {
+            assert_eq!(at(id), None, "{id}");
+        }
+        // Public, it may be anybody's.
+        assert_eq!(owner("https://calendar.google.com/calendar/ical/camille%40example.org/public/basic.ics"), None);
+        for other in [
+            format!("https://calendar.example.org/calendar/ical/camille%40example.org/{secret}"),
+            format!("https://calendar.google.com.example.org/calendar/ical/camille%40example.org/{secret}"),
+            "https://calendar.google.com/calendar/ical/camille%40example.org".into(),
+            "https://calendar.google.com/".into(),
+            "C:\\agendas\\team.ics".into(),
+        ] {
+            assert_eq!(owner(&other), None, "{other}");
         }
     }
 

@@ -1684,6 +1684,35 @@ async fn unanswered_calendar_request_does_not_block_the_next_ones() {
     }
 }
 
+/// A calendar that does not say whose it is: the user is known by the name in their settings, in the list and once kept.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_user_is_not_among_the_people_a_calendar_invites() {
+    let core = idle_sidecar_core();
+    let mut settings = core.settings();
+    settings.profile.name = "Zoé Léon".into();
+    core.save_settings(settings).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let (request, answer) = calendar_request("2026-12-04T08:00:00Z");
+    session.on_cmd(request).await;
+    let person = |name: &str| khairan_protocol::CalendarAttendee {
+        name: Some(name.into()),
+        email: None,
+        status: "accepted".into(),
+        organizer: false,
+        me: false,
+    };
+    let event = crate::planning::CalendarEvent { attendees: vec![person("LÉON Zoé"), person("Paul Martin")], ..Default::default() };
+    session.on_event(SidecarEvent::Calendar { events: vec![event], sources: vec![] }).await;
+    let me = |events: &[crate::planning::CalendarEvent]| events[0].attendees.iter().map(|a| a.me).collect::<Vec<_>>();
+    assert_eq!(me(&answer.await.unwrap().unwrap()), [true, false]);
+    assert_eq!(me(&core.inner.calendar_cache.lock().unwrap()), [true, false]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 /// An answer that the sidecar was asked for before a calendar was removed may hold its meetings: it is asked for again (#1724).
 #[cfg(unix)]
 #[tokio::test]
