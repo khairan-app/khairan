@@ -61,7 +61,7 @@ pub(crate) fn checked_events(events: Vec<CalendarEvent>) -> Vec<CalendarEvent> {
 pub(crate) fn checked_sources(sources: Vec<khairan_protocol::CalendarSourceStatus>) -> Vec<khairan_protocol::CalendarSourceStatus> {
     sources
         .into_iter()
-        .take(khairan_protocol::calendar_list::MAX_LIST_ENTRIES)
+        .take(khairan_protocol::calendar_list::MAX_LISTED)
         .filter(|s| s.id.len() == 16 && s.id.bytes().all(|b| b.is_ascii_hexdigit()))
         .filter(|s| ["ok", "unreadable", "unreachable", "pending", "refused"].contains(&s.state.as_str()))
         .map(|mut s| {

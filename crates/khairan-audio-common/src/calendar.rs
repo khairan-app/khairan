@@ -19,7 +19,7 @@ use khairan_protocol::{CalendarAttendee, CalendarEvent, CalendarSourceStatus, is
 
 use crate::ical;
 
-pub use khairan_protocol::calendar_list::{MAX_LIST_BYTES, MAX_LIST_ENTRIES};
+pub use khairan_protocol::calendar_list::{MAX_LIST_BYTES, MAX_LIST_ENTRIES, MAX_LISTED};
 
 /// Largest calendar source read, in bytes: a `.ics` file or address, or the events of one Evolution
 /// Data Server cache. Years of a busy calendar fit many times over. A larger one is left out.
@@ -51,9 +51,17 @@ pub fn read_source_file(path: &Path, max: u64, what: &str) -> Option<String> {
 }
 
 /// Reads files apart, so that one on a disk that no longer answers (a share whose server is gone) holds neither the other
-/// calendars nor the request. It is not read twice at once: the thread that waits for it is the only one.
+/// calendars nor the request. It is not read twice at once: the thread that waits for it is the only one. What is read too late
+/// for a request is kept for the next one, which a file that is always slow would otherwise never have.
 #[derive(Default)]
-pub struct FilesApart(std::sync::Arc<Mutex<std::collections::HashSet<PathBuf>>>);
+pub struct FilesApart(std::sync::Arc<Mutex<Readings>>);
+
+#[derive(Default)]
+struct Readings {
+    under_way: std::collections::HashSet<PathBuf>,
+    /// What the last reading of a file gave, when no request was there to take it.
+    late: HashMap<PathBuf, Option<String>>,
+}
 
 /// Never its paths.
 impl std::fmt::Debug for FilesApart {
@@ -63,48 +71,60 @@ impl std::fmt::Debug for FilesApart {
 }
 
 impl FilesApart {
-    /// What `read` gives of each of `paths`, without those that are not read within `wait`, which they share.
+    fn held(&self) -> std::sync::MutexGuard<'_, Readings> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What `read` gives of each of `paths`. Of one that is not read within `wait`, which they share, what an earlier reading gave
+    /// too late, if any.
     pub fn read(&self, paths: Vec<PathBuf>, wait: Duration, read: fn(&Path) -> Option<String>) -> HashMap<PathBuf, String> {
         let paths: BTreeSet<PathBuf> = paths.into_iter().collect();
+        self.held().late.retain(|path, _| paths.contains(path));
         // All of them before any is waited for: a slow file takes nothing from the time of the others.
-        let started: Vec<_> = paths.into_iter().filter_map(|path| self.start(path, read)).collect();
+        let started: Vec<_> = paths.into_iter().map(|path| (self.start(&path, read), path)).collect();
         let deadline = Instant::now() + wait;
         let mut texts = HashMap::new();
-        for (path, answer) in started {
-            match answer.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok(Some(text)) => {
+        for (done, path) in started {
+            let in_time = done.is_some_and(|done| done.recv_timeout(deadline.saturating_duration_since(Instant::now())).is_ok());
+            let mut held = self.held();
+            let text = if in_time { held.late.remove(&path) } else { held.late.get(&path).cloned() };
+            drop(held);
+            match text {
+                Some(Some(text)) => {
                     texts.insert(path, text);
                 }
-                Ok(None) => {}
-                Err(_late) => warn_late(),
+                Some(None) => {}
+                None => warn_late(),
             }
         }
         texts
     }
 
-    /// Starts reading `path` in a thread of its own. `None` when one still waits for it since an earlier request, or when as many
-    /// wait as a list may name files: with fewer places, the files of a share that is gone would take those of the healthy ones.
-    fn start(&self, path: PathBuf, read: fn(&Path) -> Option<String>) -> Option<(PathBuf, Receiver<Option<String>>)> {
-        let held = || self.0.lock().unwrap_or_else(|e| e.into_inner());
+    /// Starts reading `path` in a thread of its own, which says when it is done. `None` when one still waits for it since an earlier
+    /// request, or when as many wait as the lists may name files: with fewer places, the files of a share that is gone would take
+    /// those of the healthy ones.
+    fn start(&self, path: &Path, read: fn(&Path) -> Option<String>) -> Option<Receiver<()>> {
         {
-            let mut held = held();
-            if held.len() >= MAX_LIST_ENTRIES || !held.insert(path.clone()) {
-                warn_late();
+            let mut held = self.held();
+            if held.under_way.len() >= MAX_LISTED || !held.under_way.insert(path.to_owned()) {
                 return None;
             }
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let (under_way, file) = (std::sync::Arc::clone(&self.0), path.clone());
+        let (readings, file) = (FilesApart(std::sync::Arc::clone(&self.0)), path.to_owned());
         let spawned = std::thread::Builder::new().name("steno.calendar-file".into()).spawn(move || {
             let text = read(&file);
-            under_way.lock().unwrap_or_else(|e| e.into_inner()).remove(&file);
-            let _ = tx.send(text);
+            let mut held = readings.held();
+            held.under_way.remove(&file);
+            held.late.insert(file, text);
+            drop(held);
+            let _ = tx.send(());
         });
         if spawned.is_err() {
-            held().remove(&path);
+            self.held().under_way.remove(path);
             return None;
         }
-        Some((path, rx))
+        Some(rx)
     }
 }
 
@@ -469,10 +489,25 @@ pub mod linux {
     pub fn listed(folder: &Path) -> Vec<Listed> {
         let list = |name| read_source_file(&folder.join(name), MAX_LIST_BYTES, name).unwrap_or_default();
         let (by_hand, added) = (list(LIST_FILE), list(ADDED_FILE));
-        if [&by_hand, &added].into_iter().map(|l| calendar_list::entries(l).count()).sum::<usize>() > MAX_LIST_ENTRIES {
+        if [&by_hand, &added].into_iter().any(|l| calendar_list::entries(l).count() > MAX_LIST_ENTRIES) {
             warn_source("calendars.txt entries", "beyond the first 100", 0);
         }
         calendar_list::of_linux(&by_hand, &added)
+    }
+
+    /// Warns about refused `http://` entries at most once an hour per host (the calendar is read on every planning refresh), and
+    /// as often for all those whose host is not sure, without it: it may be a piece of a password.
+    pub fn warn_insecure(listed: &[Listed]) {
+        static WARNED: std::sync::LazyLock<crate::log::RateLimiter> = std::sync::LazyLock::new(|| crate::log::RateLimiter::new(3600));
+        for insecure in listed.iter().filter(|l| l.entry == Err(Refusal::Insecure)) {
+            let host = insecure.label.as_deref();
+            if WARNED.allow(host.unwrap_or_default()) {
+                let which = host.map_or("an http:// address".into(), |h| format!("the http:// address for host {h}"));
+                crate::log::warn(&format!(
+                    "calendar: ignoring {which} in calendars.txt: secret calendar addresses are only fetched over https:// (replace http:// with https://)"
+                ));
+            }
+        }
     }
 
     /// The addresses of `listed`, for [`own_addresses`].
@@ -618,6 +653,36 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.path().join("calendars.txt")).unwrap(), by_hand);
     }
 
+    /// The lines of `no_piece_of_a_user_name_or_a_password_is_ever_shown` (khairan-protocol), one of each kind, in the log.
+    #[test]
+    fn the_log_holds_no_piece_of_the_user_name_or_the_password_of_a_refused_address() {
+        let d = tempfile::tempdir().unwrap();
+        let list = [
+            r"http://zoe-log:1357\pa55@calendar.example.org/a.ics",
+            "HTTP://zoe-log:pa55@1357@calendar.example.org/a.ics",
+            "http://zoe-log#pa55@calendar.example.org/a.ics",
+            "http://zoe-log:1357?pa55@calendar.example.org/a.ics",
+            "http://zoe-log:1357/pa55@calendar.example.org/a.ics",
+            "http://zoe-log:1357%2Fpa55%40calendar.example.org/a.ics",
+            "http://zoe-log:1357 pa55@calendar.example.org/a.ics",
+            "http://zoe-log:1357\tpa55@calendar.example.org/a.ics",
+            "http://[zoe-log:1357]/pa55@calendar.example.org/a.ics",
+            "http://zoe-log:pa55@named.example.org/a.ics",
+        ];
+        std::fs::write(d.path().join("calendars.txt"), list.join("\n")).unwrap();
+        let listed = linux::listed(d.path());
+        assert_eq!(listed.len(), list.len());
+        linux::warn_insecure(&listed);
+        let (_, statuses) = on_linux(d.path(), &UrlCache::new(Box::new(|_| None), Box::new(Instant::now)), &FilesApart::default());
+        assert!(statuses.iter().all(|s| s.state == "refused"), "{statuses:?}");
+        let said = crate::log::SAID.lock().unwrap_or_else(|e| e.into_inner()).join("\n");
+        assert!(said.contains("http:// address for host named.example.org"), "{said}");
+        assert!(said.contains("ignoring an http:// address in calendars.txt"), "one whose host is not sure is said too: {said}");
+        for piece in ["zoe-log", "1357", "pa55"] {
+            assert!(!said.contains(piece) && !format!("{listed:?}{statuses:?}").contains(piece), "{piece}: {said}");
+        }
+    }
+
     /// Only a file is opened: a pipe that nobody writes in would hold whoever opens it for good.
     #[cfg(unix)]
     #[test]
@@ -673,15 +738,51 @@ mod tests {
     }
 
     #[test]
-    fn no_more_files_are_read_at_once_than_a_list_may_name() {
+    fn a_file_that_is_always_slow_is_read_from_the_second_request_on() {
+        static ANSWER: Mutex<Option<&str>> = Mutex::new(Some("first"));
+        fn slow(_: &Path) -> Option<String> {
+            let answer = ANSWER.lock().unwrap().map(String::from);
+            std::thread::sleep(Duration::from_millis(400));
+            answer
+        }
+        let files = FilesApart::default();
+        let path = PathBuf::from("/srv/slow.ics");
+        // A request that waits `wait`, then the time for the reading it started to end.
+        let ask = |paths: &[&PathBuf], wait: u64| {
+            let texts = files.read(paths.iter().map(|p| (*p).clone()).collect(), Duration::from_millis(wait), slow);
+            let started = Instant::now();
+            while !files.held().under_way.is_empty() && started.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            texts.get(&path).cloned()
+        };
+        assert_eq!(ask(&[&path], 20), None);
+        *ANSWER.lock().unwrap() = Some("second");
+        assert_eq!(ask(&[&path], 20).as_deref(), Some("first"), "what the late reading gave");
+        assert_eq!(ask(&[&path], 20).as_deref(), Some("second"), "each request reads it again");
+        // It can no longer be read: its copy goes once that is known.
+        *ANSWER.lock().unwrap() = None;
+        assert_eq!(ask(&[&path], 20).as_deref(), Some("second"));
+        assert_eq!(ask(&[&path], 20), None);
+        // Read in time, or taken out of the list: nothing of it is kept.
+        *ANSWER.lock().unwrap() = Some("third");
+        assert_eq!(ask(&[&path], 5000).as_deref(), Some("third"));
+        assert_eq!(ask(&[&path], 20), None);
+        assert!(files.held().late.contains_key(&path));
+        assert_eq!(ask(&[], 20), None);
+        assert!(files.held().late.is_empty());
+    }
+
+    #[test]
+    fn no_more_files_are_read_at_once_than_the_lists_may_name() {
         fn stuck(_: &Path) -> Option<String> {
             std::thread::sleep(Duration::from_secs(2));
             None
         }
         let files = FilesApart::default();
-        let list = (0..MAX_LIST_ENTRIES + 20).map(|i| PathBuf::from(format!("/srv/{i}.ics"))).collect();
+        let list = (0..MAX_LISTED + 20).map(|i| PathBuf::from(format!("/srv/{i}.ics"))).collect();
         assert!(files.read(list, Duration::from_millis(50), stuck).is_empty());
-        assert_eq!(files.0.lock().unwrap().len(), MAX_LIST_ENTRIES);
+        assert_eq!(files.held().under_way.len(), MAX_LISTED);
     }
 
     #[test]

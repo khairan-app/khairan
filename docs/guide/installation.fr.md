@@ -262,7 +262,7 @@ Particularités de Linux :
   `https://` (ou `webcal://`) : une adresse en `http://` enverrait le lien secret en clair,
   elle est donc refusée ; une adresse `https://` qui
   redirige vers `http://` est refusée de la même façon. Khairan lit les 100 premières
-  entrées et laisse de côté un calendrier de plus de 64 Mo. Les adresses sont relues en
+  entrées de chaque liste (celle des réglages et la vôtre, ci-dessous) et laisse de côté un calendrier de plus de 64 Mo. Les adresses sont relues en
   arrière-plan : une adresse qui ne répond pas garde sa dernière copie et ne retarde pas les autres.
   Vous pouvez aussi les écrire à la main, une adresse ou un fichier `.ics` par ligne, dans
   `~/.local/share/Khairan/calendars.txt` : les réglages les montrent comme écrits à la main, et Khairan ne change jamais

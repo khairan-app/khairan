@@ -4300,7 +4300,7 @@ called by `crates/khairan-core/src/sidecar.rs` on each `calendar` event; the lin
 Single-line texts cut to their limit end with `…`. Unknown fields are ignored.
 
 What the Linux and Windows sidecars read (`crates/khairan-audio-common/src/calendar.rs`), each source with a
-bound whatever size it announces: each list up to 64 KB, their first 100 entries together; each `.ics`
+bound whatever size it announces: each list up to 64 KB, its first 100 entries; each `.ics`
 file or address, and the events of each Evolution Data Server cache, up to 64 MB. A source over its
 bound or that is not UTF-8 is left out, with a line in the sidecar's log that names neither its
 path nor its address (once an hour per kind of source and reason); the other sources are read as
@@ -4312,8 +4312,9 @@ request waits at most 4 s for them, then answers with the last copy of each (non
 success), so an unreachable address never makes it time out. An address is fetched by a request only:
 after a failure, by the first one once 1, 5, then 15 minutes have gone by. Only a regular file is opened: a folder, a named
 pipe or a device is unreadable. On Linux the files of one request are read at the same time and waited for 3 s at most together, since a mounted share may no
-longer answer: those not read by then are unreadable for this request. A file is read once at a time, and at most 100 files
-are, a request before included.
+longer answer: one not read by then is unreadable for this request. What its reading gives in the end is kept in memory for the next
+requests that do not get it in time either, until it is read in time, can no longer be read or leaves the list. A file is read
+once at a time, and at most 200 files are, a request before included.
 
 Expanding the events is bounded too (`crates/khairan-audio-common/src/ical.rs`), as an invitation or a
 subscribed calendar is not trusted: a recurrence rule with more than 366 values in one list (`BYDAY`,
@@ -4338,11 +4339,12 @@ What the core accepts, and the sidecars check again (`crates/khairan-protocol/sr
   (`\\server\…`, `//server/…`, `\\?\UNC\…`), device paths (`\\.\…`, `\\?\…`, names such as `NUL`),
   alternate data streams, and, when read, a mapped network drive or a link that leads to the network;
 - elsewhere, an absolute path or `~/`;
-- an entry of at most 2,048 characters; a list of at most 100 entries (with those of `calendars.txt` on Linux) and 64 KB.
+- an entry of at most 2,048 characters; a list of at most 100 entries (those of `calendars.txt` on Linux not counted) and 64 KB.
 
 A line written by hand on Linux is read more widely, as it always was: an address with a user name or a password is fetched, and a
 path may start from the current folder. `http://` and any other scheme are refused. Such a line never gives back more than the
-computer's name of an address or the name of a file, and nothing when it is neither for sure.
+computer's name of an address or the name of a file, and nothing when it is neither for sure (an `@`, a `\`, a blank or a `%` where
+a user name or a password may have been cut).
 
 An entry's `id` is the first 8 bytes, in hexadecimal, of the SHA-256 of the entry, `webcal://`
 written `https://`. Entries with the same `id` are one calendar, listed once.

@@ -249,7 +249,7 @@ Linux specifics:
   is kept on this computer only, in a file that you alone can read, and is never shown again. Addresses must start with
   `https://` (or `webcal://`): a plain `http://` address would send the secret link unencrypted, so it is refused; an
   `https://` address that redirects to `http://` is refused the same way. Khairan
-  reads the first 100 entries, and leaves out a calendar over 64 MB. Addresses are fetched
+  reads the first 100 entries of each list (that of Settings and yours, below), and leaves out a calendar over 64 MB. Addresses are fetched
   in the background: one that does not answer keeps its last copy and never delays the others.
   You can also write them by hand, one `.ics` URL or file per line, in `~/.local/share/Khairan/calendars.txt`: Settings
   lists them as written by hand, and Khairan never changes that file. If it holds a secret address, `chmod 600` keeps it to you.

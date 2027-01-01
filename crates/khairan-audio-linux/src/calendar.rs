@@ -30,7 +30,7 @@ use jiff::ZonedDateTime;
 use khairan_audio_common::calendar::{
     self, FilesApart, MAX_SOURCE_BYTES, Source, URL_TIMEOUT, URL_WAIT, UrlCache, linux, own_addresses, read_source_file, warn_source,
 };
-use khairan_protocol::calendar_list::{Listed, Refusal};
+use khairan_protocol::calendar_list::Listed;
 use khairan_protocol::{CalendarEvent, CalendarSourceStatus, PermissionValue};
 
 fn home() -> PathBuf {
@@ -165,20 +165,6 @@ static URLS: std::sync::LazyLock<UrlCache> =
 
 static FILES: std::sync::LazyLock<FilesApart> = std::sync::LazyLock::new(FilesApart::default);
 
-/// Warns about refused `http://` entries at most once an hour per host (the calendar is read
-/// on every planning refresh).
-fn warn_insecure(listed: &[Listed]) {
-    static WARNED: std::sync::LazyLock<khairan_audio_common::log::RateLimiter> =
-        std::sync::LazyLock::new(|| khairan_audio_common::log::RateLimiter::new(3600));
-    for host in listed.iter().filter(|l| l.entry == Err(Refusal::Insecure)).filter_map(|l| l.label.as_deref()) {
-        if WARNED.allow(host) {
-            khairan_audio_common::log::warn(&format!(
-                "calendar: ignoring the http:// address for host {host} in calendars.txt: secret calendar addresses are only fetched over https:// (replace http:// with https://)"
-            ));
-        }
-    }
-}
-
 fn eds_available() -> bool {
     [(cache_dir().join("evolution/calendar"), "cache.db"), (data_dir().join("evolution/calendar"), "calendar.ics")]
         .iter()
@@ -194,7 +180,7 @@ pub(crate) fn status() -> PermissionValue {
 /// Événements entre `from` et `to` (hors journées entières), triés par début, and what became of each calendar of the lists.
 pub(crate) fn read(from: &ZonedDateTime, to: &ZonedDateTime) -> (Vec<CalendarEvent>, Vec<CalendarSourceStatus>) {
     let listed = linux::listed(&app_dir());
-    warn_insecure(&listed);
+    linux::warn_insecure(&listed);
     let me = my_emails(&listed);
     let (added, statuses) = linux::read(listed, &home(), &URLS, &FILES, URL_WAIT);
     let sources: Vec<Source> = eds_sources().into_iter().chain(added).collect();

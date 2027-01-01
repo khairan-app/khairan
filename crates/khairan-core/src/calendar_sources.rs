@@ -200,7 +200,7 @@ fn added(text: &str, by_hand: &str, source: &str, style: PathStyle) -> Result<St
     }
     out.push_str(source);
     out.push('\n');
-    if calendar_list::entries(&out).chain(calendar_list::entries(by_hand)).count() > MAX_LIST_ENTRIES || out.len() as u64 > MAX_LIST_BYTES {
+    if calendar_list::entries(&out).count() > MAX_LIST_ENTRIES || out.len() as u64 > MAX_LIST_BYTES {
         bail!("la liste des calendriers est pleine : retirez-en un");
     }
     Ok(out)

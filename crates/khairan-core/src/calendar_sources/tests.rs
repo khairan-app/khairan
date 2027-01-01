@@ -286,7 +286,26 @@ fn a_path_copied_from_the_file_explorer_is_accepted() {
     assert_eq!(text, "C:\\Users\\camille\\team.ics\n");
     let full: String = (0..MAX_LIST_ENTRIES).map(|i| format!("https://calendar.example.org/{i}.ics\n")).collect();
     assert!(added(&full, "", ADDRESS, PathStyle::Windows).is_err());
-    assert!(added("", &full, ADDRESS, PathStyle::Unix).is_err(), "what a hand wrote counts too");
+    assert!(added(&full, "", ADDRESS, PathStyle::Unix).is_err());
+    assert!(added("", &full, ADDRESS, PathStyle::Unix).is_ok(), "what a hand wrote takes no place of those of Settings");
+}
+
+/// As many lines as a list may hold, written by hand after a calendar was added in Settings.
+#[tokio::test]
+async fn a_calendar_added_in_settings_is_shown_and_removed_whatever_a_hand_wrote_since() {
+    let core = core_on(DeviceKind::Computer);
+    let id = core.add_calendar_source_in(Lists::Apart, ADDRESS).unwrap()[0].id.clone();
+    let by_hand: String = (0..MAX_LIST_ENTRIES + 20).map(|i| format!("/srv/agendas/{i}.ics\n")).collect();
+    std::fs::write(list_file(), &by_hand).unwrap();
+    let shown = core.calendar_sources_in(Lists::Apart).await.unwrap();
+    let added: Vec<_> = shown.iter().filter(|s| !s.by_hand).map(|s| &s.id).collect();
+    assert_eq!((shown.len(), added), (MAX_LIST_ENTRIES + 1, vec![&id]));
+    // What the sidecar says of the last one is kept too.
+    let said = |id: String| CalendarSourceStatus { id, name: None, state: "ok".into() };
+    let all: Vec<_> = (0..2 * MAX_LIST_ENTRIES + 5).map(|i| said(format!("{i:016x}"))).collect();
+    assert_eq!(crate::planning::checked_sources(all).len(), 2 * MAX_LIST_ENTRIES);
+    let left = core.remove_calendar_source_in(Lists::Apart, &id).unwrap();
+    assert!(left.iter().all(|s| s.by_hand) && !std::fs::read_to_string(Lists::Apart.written()).unwrap_or_default().contains(ADDRESS));
 }
 
 #[tokio::test]

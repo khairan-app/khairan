@@ -383,8 +383,9 @@ the system and the administrators.
   can read it, and so can a copy of the whole data folder. Calendars are added and removed one by
   one from the app on this computer only; `khairan serve` refuses both, but whoever holds its token
   can still ask it to delete everything, the calendars added in Settings included. On Linux, a calendar is read only from a
-  file: a named pipe, a device or a folder is not opened, and a disk that no longer answers holds neither the other calendars
-  nor the listening. On Windows a calendar file is opened only from a drive of this
+  file: a named pipe, a device or a folder is not opened, and a `.ics` file on a disk that no longer answers
+  holds neither the other calendars nor the listening. The two lists themselves are in the data folder: on a disk that no longer
+  answers, reading them waits, as for all that Khairan keeps there. On Windows a calendar file is opened only from a drive of this
   computer: opening a network path (`\\server\…`) would hand your Windows identity to that server.
   The links on the way are checked just before the file is opened, not by the opening itself: an
   account that can replace a folder or the file of that path (a shared folder), and may create

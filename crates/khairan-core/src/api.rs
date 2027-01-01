@@ -1320,7 +1320,7 @@ mod tests {
         "steno_skill_status",
         // Writes ~/.local/bin/khairan.
         "link_cli",
-        // Write calendars.txt.
+        // Write the calendars of Settings (calendars.txt on Windows, calendars-added.txt on Linux).
         "add_calendar_source",
         "remove_calendar_source",
         // Asks GitHub for the latest release (curl, up to 20 s offline).

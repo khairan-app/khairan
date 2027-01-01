@@ -21,8 +21,10 @@ pub const LIST_FILE: &str = "calendars.txt";
 pub const ADDED_FILE: &str = "calendars-added.txt";
 /// Largest `calendars.txt` read, in bytes. A larger one is left out.
 pub const MAX_LIST_BYTES: u64 = 64 * 1024;
-/// Most entries read from `calendars.txt`: the first ones are kept.
+/// Most entries read from a list: the first ones are kept.
 pub const MAX_LIST_ENTRIES: usize = 100;
+/// Most calendars of a computer: Linux has two lists.
+pub const MAX_LISTED: usize = 2 * MAX_LIST_ENTRIES;
 /// Longest entry accepted.
 pub const MAX_ENTRY_CHARS: usize = 2048;
 
@@ -172,15 +174,16 @@ impl std::fmt::Debug for Listed {
 }
 
 /// The calendars of a Linux computer: those of `by_hand` (`calendars.txt`), then those of `added` ([`ADDED_FILE`]), the first
-/// [`MAX_LIST_ENTRIES`]. One written twice is one calendar, and one that is in both lists is that of Settings, which can remove it.
+/// [`MAX_LIST_ENTRIES`] of each: however many a hand writes, a calendar added in Settings can be seen and removed there. One
+/// written twice is one calendar, and one that is in both lists is that of Settings.
 pub fn of_linux(by_hand: &str, added: &str) -> Vec<Listed> {
     let mut listed: Vec<Listed> = vec![];
-    let lines = entries(without_marks(by_hand)).map(|e| (e, true)).chain(entries(without_marks(added)).map(|e| (e, false)));
-    for (written, by_hand) in lines {
+    let first = |list| entries(without_marks(list)).take(MAX_LIST_ENTRIES);
+    for (written, by_hand) in first(by_hand).map(|e| (e, true)).chain(first(added).map(|e| (e, false))) {
         let id = entry_id(written);
         if let Some(known) = listed.iter_mut().find(|l| l.id == id) {
             known.by_hand &= by_hand;
-        } else if listed.len() < MAX_LIST_ENTRIES {
+        } else {
             let entry = if by_hand { check_by_hand(written) } else { check(written, PathStyle::Unix) };
             listed.push(Listed { id, entry, label: label(written, PathStyle::Unix), by_hand });
         }
@@ -197,14 +200,38 @@ pub fn without_marks(text: &str) -> &str {
 /// address written without its `https://` would show its secret.
 pub fn label(entry: &str, style: PathStyle) -> Option<String> {
     match check(entry, style) {
-        Ok(Entry::File(path)) => Some(file_name(&path, style).to_owned()),
-        _ => {
-            // `https://camille:12/cret@…`: the start of a password that a `/` cuts passes for a port.
-            let rest = entry.split_once("://").map_or("", |(_, rest)| rest);
-            let cut = rest[authority(rest).len()..].contains('@');
-            host(entry).filter(|name| !(cut && name.contains(':'))).map(String::from)
-        }
+        // `/https://camille:s3cret@…` is a path, but no file of anybody's.
+        Ok(Entry::File(path)) => (!path.contains("://")).then(|| file_name(&path, style).to_owned()),
+        _ => sure_host(entry).map(String::from),
     }
+}
+
+/// Sites whose addresses hold an `@` in their path (`…/calendar/ical/camille@example.org/…`), and whose names are nobody's user name.
+const SITES_WITH_AT: [&str; 5] =
+    ["calendar.google.com", "www.google.com", "outlook.office365.com", "outlook.office.com", "outlook.live.com"];
+
+/// The [`host`] of an address when it cannot be a piece of a user name or a password, whichever way a badly written line is read:
+/// a `\`, a `/`, a `?` or a `#` of a password (`http://camille:12#3@…`) ends the computer's name before the `@` that it waits for.
+fn sure_host(entry: &str) -> Option<&str> {
+    let name = host(entry)?;
+    let (_, rest) = entry.trim().split_once("://")?;
+    if rest.contains(|c: char| c == '\\' || c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let (site, port) = match name.rsplit_once(':') {
+        Some((site, port)) if !name.ends_with(']') => (site, Some(port)),
+        _ => (name, None),
+    };
+    let named = match site.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        Some(inner) => inner.parse::<std::net::Ipv6Addr>().is_ok(),
+        None => site.chars().all(|c| c.is_alphanumeric() || "-._".contains(c)),
+    };
+    if !named || port.is_some_and(|p| p.parse::<u16>().is_err()) {
+        return None;
+    }
+    let (before, after) = rest.split_at(authority(rest).len());
+    let doubt = before.matches('@').count() > 1 || after.contains('@') || (port.is_some() && after.contains("%40"));
+    (!doubt || SITES_WITH_AT.iter().any(|known| name.eq_ignore_ascii_case(known))).then_some(name)
 }
 
 /// `C:\…` or `C:/…` naming a file: no network (`\\server\…`, `\\?\UNC\…`) or device (`\\.\…`, `\\?\…`, `NUL`, `COM1`) path,
@@ -240,8 +267,9 @@ pub fn entry_id(entry: &str) -> String {
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// The computer an address names (never its user name, path or query), when `entry` is an address. None when what follows `:` is
-/// no port: a password that holds a `/` (`https://camille:s3/cret@…`) would be read as one.
+/// The computer that is asked for an address (never its user name, path or query), when `entry` is one. None when what follows
+/// `:` is no port: a password that holds a `/` (`https://camille:s3/cret@…`) would be read as one. Not to be shown nor logged:
+/// [`label`] is.
 pub fn host(entry: &str) -> Option<&str> {
     let (scheme, rest) = entry.trim().split_once("://")?;
     if !["https", "webcal", "http"].iter().any(|s| scheme.eq_ignore_ascii_case(s)) {
@@ -561,8 +589,117 @@ mod tests {
         assert_eq!(shown(&format!("http://camille:{SECRET}/x@{host}/a.ics")), (Err(Refusal::Insecure), None));
         assert_eq!(shown(&format!("http://camille:12/{SECRET}@{host}/a.ics")), (Err(Refusal::Insecure), None));
         assert_eq!(shown(&format!("http://{host}:8080/camille@example.org/a.ics")).1, None);
-        assert_eq!(shown(&format!("https://{host}/camille@example.org/a.ics")).1, some(host));
+        // Nothing tells it from `https://camille/s3cret@…`: still read, but not named.
+        let with_at = format!("https://{host}/camille@example.org/a.ics");
+        assert_eq!(shown(&with_at), (address(&with_at), None));
         assert_eq!(shown(&format!("ftp://{host}/{SECRET}")), (Err(Refusal::Scheme), None));
+    }
+
+    /// Lines that hold a user name and a password, well written or not: their computer is named when it is sure, else nothing is.
+    #[test]
+    fn no_piece_of_a_user_name_or_a_password_is_ever_shown() {
+        const PIECES: [&str; 3] = ["camille", "1234", "s3cret"];
+        const HOST: &str = "calendar.example.org";
+        let sure = [
+            "camille:s3cret@calendar.example.org/a.ics",
+            "camille@calendar.example.org",
+            "camille:1234%5Cs3cret%40@calendar.example.org/a.ics",
+            "camille:1234%2Fs3cret@calendar.example.org?key=s3cret#s3cret",
+        ];
+        let unsure = [
+            // A backslash, which ends the computer's name for some readers only.
+            r"camille:1234\s3cret@calendar.example.org/a.ics",
+            r"camille\s3cret@calendar.example.org/a.ics",
+            r"camille:1234\@calendar.example.org/a.ics",
+            r"\camille:1234@calendar.example.org/a.ics",
+            // Several `@`.
+            "camille@1234:s3cret@calendar.example.org/a.ics",
+            "camille:s3cret@1234@calendar.example.org/a.ics",
+            "camille:s3@1234/s3cret@calendar.example.org/a.ics",
+            "calendar.example.org@camille@1234/a.ics",
+            // What ends the computer's name, before the `@`.
+            "camille:1234/s3cret@calendar.example.org/a.ics",
+            "camille/s3cret@calendar.example.org/a.ics",
+            "camille:1234#s3cret@calendar.example.org/a.ics",
+            "camille#s3cret@calendar.example.org/a.ics",
+            "camille:1234?s3cret@calendar.example.org/a.ics",
+            "camille?s3cret@calendar.example.org/a.ics",
+            // Written with `%`.
+            "camille%3A1234%40calendar.example.org/a.ics",
+            "camille:1234%40calendar.example.org/a.ics",
+            "camille:1234%2Fs3cret%40calendar.example.org/a.ics",
+            "camille:1234/s3cret%40calendar.example.org/a.ics",
+            "camille%00@1234%40calendar.example.org/a.ics",
+            // Blanks and control characters.
+            "camille:1234 s3cret@calendar.example.org/a.ics",
+            "camille 1234@calendar.example.org/a.ics",
+            "camille:1234\ts3cret@calendar.example.org/a.ics",
+            "camille:1234\u{a0}@calendar.example.org/a.ics",
+            "camille:1234\0/s3cret",
+            "camille:1234\r@calendar.example.org/a.ics",
+            "camille\u{7f}/s3cret",
+            "camille\u{200b}/s3cret",
+            // IPv6, and brackets that are not.
+            "[camille:1234]/s3cret@calendar.example.org/a.ics",
+            "[camille:1234/s3cret",
+            "[::1]camille:1234/s3cret",
+            "camille:1234@[s3cret]/a.ics",
+            "[::1%25camille]:1234/s3cret",
+            // No port: too long a number, or none.
+            "camille:123456/s3cret",
+            "camille:/s3cret",
+            "camille:s3cret",
+            // Other signs that look like `@`, `/` and `:`.
+            "camille\u{ff20}calendar.example.org/a.ics",
+            "camille:1234\u{2044}s3cret",
+            "camille\u{ff1a}1234/a.ics",
+            // An address in an address.
+            "https://camille:1234@calendar.example.org/a.ics",
+            "/camille:1234@calendar.example.org/a.ics",
+        ];
+        let check = |line: &str, name: Option<&str>| {
+            let shown = [
+                label(line, PathStyle::Windows),
+                label(line, PathStyle::Unix),
+                of_linux(line, "").remove(0).label,
+                of_linux("", line).remove(0).label,
+            ];
+            for shown in shown {
+                assert!(!PIECES.iter().any(|piece| shown.as_ref().is_some_and(|s| s.contains(piece))), "{line:?} shows {shown:?}");
+                assert_eq!(shown.as_deref(), name, "{line:?}");
+            }
+        };
+        for scheme in ["http", "HTTP", "https", "hTTpS", "webcal", "WebCal"] {
+            sure.iter().for_each(|rest| check(&format!("{scheme}://{rest}"), Some(HOST)));
+            unsure.iter().for_each(|rest| check(&format!("{scheme}://{rest}"), None));
+            for (rest, name) in [
+                ("camille:s3cret@[2001:db8::1]:8443/a.ics", "[2001:db8::1]:8443"),
+                ("[2001:db8::1]/a.ics", "[2001:db8::1]"),
+                ("calendar.example.org:8443/s3cret/a.ics", "calendar.example.org:8443"),
+                ("agenda_1.exämple.org/s3cret/a.ics", "agenda_1.exämple.org"),
+                ("calendar.example.org/camille%40example.org/a.ics", HOST),
+                // These write an `@` in the path of every calendar, and are nobody's user name.
+                ("calendar.google.com/calendar/ical/camille@example.org/private-s3cret/basic.ics", "calendar.google.com"),
+                ("outlook.office365.com/owa/calendar/s3cret@example.org/s3cret/calendar.ics", "outlook.office365.com"),
+            ] {
+                check(&format!("{scheme}://{rest}"), Some(name));
+            }
+        }
+        // Neither a file nor an address for sure.
+        for line in ["~/https://camille:1234@calendar.example.org", "camille:1234@calendar.example.org", "https:/camille:1234@s3cret"] {
+            check(line, None);
+        }
+        assert_eq!(label("/https://camille:1234@calendar.example.org", PathStyle::Unix), None);
+    }
+
+    #[test]
+    fn a_calendar_added_in_settings_stays_listed_whatever_a_hand_writes() {
+        let many = |folder: &str| (0..MAX_LIST_ENTRIES + 20).map(|i| format!("/srv/{folder}/{i}.ics\n")).collect::<String>();
+        let listed = of_linux(&many("team"), "https://calendar.example.org/a.ics\n");
+        assert_eq!(listed.iter().filter(|l| l.by_hand).count(), MAX_LIST_ENTRIES, "the hand's list is cut where it always was");
+        let last = listed.last().unwrap();
+        assert_eq!((last.by_hand, last.label.as_deref()), (false, Some("calendar.example.org")));
+        assert_eq!(of_linux(&many("team"), &many("added")).len(), 2 * MAX_LIST_ENTRIES);
     }
 
     #[test]
@@ -573,9 +710,6 @@ mod tests {
         assert_eq!(listed.iter().map(|l| l.by_hand).collect::<Vec<_>>(), [true, false, false, false]);
         // What Settings refuses is not fetched from its list either.
         assert_eq!(listed[3].entry, Err(Refusal::Credentials));
-        let many = |from: usize| (from..from + 60).map(|i| format!("/srv/agendas/{i}.ics\n")).collect::<String>();
-        let listed = of_linux(&many(0), &many(60));
-        assert_eq!((listed.len(), listed.iter().filter(|l| l.by_hand).count()), (MAX_LIST_ENTRIES, 60), "a hand's own come first");
     }
 
     #[test]

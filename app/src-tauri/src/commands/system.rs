@@ -118,7 +118,7 @@ pub(crate) fn set_unsaved_changes(window: tauri::WebviewWindow, on: bool) -> R<(
     Ok(())
 }
 
-/// The calendars of this computer (Settings on Windows), without their paths or addresses.
+/// The calendars of this computer (Settings, on Windows and Linux), without their paths or addresses.
 #[tauri::command]
 pub(crate) async fn list_calendar_sources(
     window: tauri::WebviewWindow,
