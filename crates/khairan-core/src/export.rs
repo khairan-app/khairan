@@ -831,15 +831,17 @@ fn clock_at(started_at: &str, offset: Option<f64>, ts: Option<&str>) -> Option<j
     from_start.or_else(|| ts.and_then(khairan_protocol::parse_rfc3339))
 }
 
-/// A day as people write it: « 12 mars 2026 » in French, "12 March 2026" in English.
-fn spoken_day(d: &jiff::ZonedDateTime, lang: &str) -> String {
+/// A day as people write it: « 12 mars 2026 » in French, where the first of a month is « 1er mars 2026 »,
+/// "12 March 2026" in English.
+pub(crate) fn spoken_day(d: jiff::civil::Date, lang: &str) -> String {
     const FR: [&str; 12] =
         ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
     const EN: [&str; 12] =
         ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     let months = if lang == "en" { EN } else { FR };
     let month = months.get(usize::try_from(d.month()).unwrap_or(1).saturating_sub(1)).copied().unwrap_or("");
-    format!("{} {month} {}", d.day(), d.year())
+    let ordinal = if d.day() == 1 && lang != "en" { "er" } else { "" };
+    format!("{}{ordinal} {month} {}", d.day(), d.year())
 }
 
 /// The clock times of an extract's passage, « 10:42–10:44 », when they are known.
@@ -861,7 +863,7 @@ pub(crate) fn extract_context(e: &crate::model::Extract, lang: &str) -> String {
     let start = clock_at(&e.meeting_started_at, e.t0.or(first.and_then(|s| s.t0)), first.map(|s| s.ts.as_str()))
         .or_else(|| khairan_protocol::parse_rfc3339(&e.meeting_started_at));
     let mut parts = vec![crate::inbound::text::single_line(&title, 200)];
-    parts.extend(start.map(|d| spoken_day(&d, lang)));
+    parts.extend(start.map(|d| spoken_day(d.date(), lang)));
     parts.extend(extract_times(e));
     parts.join(", ")
 }

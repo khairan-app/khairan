@@ -93,3 +93,18 @@ private struct Case: Decodable, CustomTestStringConvertible {
   #expect(tick.text == "done 1795699800")
   #expect(Tick(tick.text) == tick)
 }
+
+/// The language is the app's, the country the phone's: French says « 1er », for the first only, whatever the country.
+@Test func theFirstOfAMonthIsWrittenAsPeopleDo() throws {
+  func said(_ locale: String) throws -> [String] {
+    try [1, 2, 11, 21].map { day in
+      let date = try #require(Calendar(identifier: .gregorian).date(from: DateComponents(year: 2027, month: 1, day: day, hour: 12)))
+      return dayAndMonth(date, Locale(identifier: locale))
+    }
+  }
+  for country in ["FR", "BE", "CA", "CH", "GB", "US"] {
+    #expect(try said("fr_\(country)") == ["1er janv.", "2 janv.", "11 janv.", "21 janv."], "\(country)")
+  }
+  #expect(try said("en_US") == ["Jan 1", "Jan 2", "Jan 11", "Jan 21"])
+  #expect(try said("en_GB") == ["1 Jan", "2 Jan", "11 Jan", "21 Jan"])
+}

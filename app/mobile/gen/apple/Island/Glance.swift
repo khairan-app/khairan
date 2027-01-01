@@ -84,6 +84,12 @@ enum Day: Equatable {
   case far(Date)
 }
 
+/// « 12 févr. », as the phone writes it in `locale`. French says « 1er févr. », as the app does, and the phone « 1 févr. ».
+func dayAndMonth(_ date: Date, _ locale: Locale) -> String {
+  let words = date.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated))
+  return locale.language.languageCode == .french ? words.replacing(/^1(?=\s)/, with: "1er") : words
+}
+
 /// The file as it is to be drawn at some moment.
 struct Seen {
   let glance: Glance

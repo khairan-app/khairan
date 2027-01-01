@@ -32,20 +32,8 @@ fn title(date: jiff::civil::Date, lang: &str) -> String {
     const FR_DAYS: [&str; 7] = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
     const EN_DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     let weekday = usize::try_from(date.weekday().to_monday_zero_offset()).unwrap_or(0);
-    const FR_MONTHS: [&str; 12] =
-        ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-    const EN_MONTHS: [&str; 12] =
-        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    let (days, months) = if lang == "en" { (EN_DAYS, EN_MONTHS) } else { (FR_DAYS, FR_MONTHS) };
-    let month = usize::try_from(date.month()).unwrap_or(1).saturating_sub(1);
-    let day = date.day();
-    let ordinal = if day == 1 && lang != "en" { "er" } else { "" };
-    format!(
-        "{} {day}{ordinal} {} {}",
-        days.get(weekday).copied().unwrap_or_default(),
-        months.get(month).copied().unwrap_or_default(),
-        date.year()
-    )
+    let days = if lang == "en" { EN_DAYS } else { FR_DAYS };
+    format!("{} {}", days.get(weekday).copied().unwrap_or_default(), crate::export::spoken_day(date, lang))
 }
 
 /// `text` as one list item of the time `now`: its further lines stay inside it, its blank lines

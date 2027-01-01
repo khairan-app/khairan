@@ -145,6 +145,8 @@ internal class Tile(private val context: Context, private val what: What, privat
 
     private fun said(pattern: String) = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, pattern), locale)
 
+    private fun said(day: LocalDate, pattern: String) = day.inWords(DateFormat.getBestDateTimePattern(locale, pattern), locale)
+
     private fun hour(at: Long, seen: Seen): String =
         said(if (DateFormat.is24HourFormat(context)) "Hm" else "hm").format(Instant.ofEpochSecond(at).atZone(seen.zone))
 
@@ -153,7 +155,7 @@ internal class Tile(private val context: Context, private val what: What, privat
         Day.Tomorrow -> word("tomorrow")
         Day.Yesterday -> word("yesterday")
         is Day.Near -> said("EEEE").format(day.date)
-        is Day.Far -> said("dMMM").format(day.date)
+        is Day.Far -> said(day.date, "dMMM")
     }
 
     /** « lundi » at the head of a widget is « Lundi ». */
@@ -396,7 +398,7 @@ internal class Tile(private val context: Context, private val what: What, privat
         val seen = seen ?: return never()
         look.paint(context, views, soft = listOf(R.id.aside, R.id.empty), accent = listOf(R.id.name))
         val meetings = seen.glance.meetings.filter { it.end > seen.now && seen.dayOf(it.start) <= seen.today }
-        val head = listOf(Words(R.id.name, word("today"), 13f, bold = true), Words(R.id.aside, said("EEEdMMM").format(seen.today), 13f))
+        val head = listOf(Words(R.id.name, word("today"), 13f, bold = true), Words(R.id.aside, said(seen.today, "EEEdMMM"), 13f))
         if (meetings.isEmpty()) {
             val (says, leads) = when (seen.empty) {
                 Seen.Top.Later -> word("later") to "today"
@@ -452,7 +454,7 @@ internal class Tile(private val context: Context, private val what: What, privat
             val n = notes[i]
             val day = seen.dayOf(n.at)
             val at = Words(R.id.hour, if (day == seen.today) hour(n.at, seen) else name(day, seen).capital(), 13f)
-            val title = Words(R.id.title, n.title.ifEmpty { said("dMMMMyyyy").format(seen.dayOf(n.made)) }, 15f, bold = true, lines = 2, less = size.width(at) + 9)
+            val title = Words(R.id.title, n.title.ifEmpty { said(seen.dayOf(n.made), "dMMMMyyyy") }, 15f, bold = true, lines = 2, less = size.width(at) + 9)
             val about = n.line.ifEmpty { null }?.let { Words(R.id.about, it, 13f) }
             val tall = listOfNotNull(title, about).map { size.height(it, width - 32) ?: return@rows null }.sum()
             // As high as the finger wants it.

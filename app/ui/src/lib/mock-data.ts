@@ -4,6 +4,7 @@ import type {
   Action, AgentInfo, AudioDevices, Connector, Decision, Draft, ItemSource, Meeting, ModelInfo, Note, Repo, Report, ReportRef,
   LocalModelEntry, Memo, MemoFolder, Participant, ProjectDetail, Request, Segment, Settings, Speaker, UpcomingEvent,
 } from './types';
+import { inWords } from './format';
 import { DEFAULT_CONSENT_MESSAGE, defaultCallApps } from './listening';
 
 export type MeetingStore = {
@@ -167,7 +168,7 @@ function daily(): MeetingStore {
     },
   ];
 
-  const base = `# Daily CYGNE — ${start.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+  const base = `# Daily CYGNE — ${inWords(start, { day: 'numeric', month: 'long', year: 'numeric' }, 'fr-FR')}
 
 ## En bref
 - Migration de \`ms-booking\` vers le nouveau client HTTP terminée, en revue (APP-1234).
@@ -283,7 +284,7 @@ function archi(): MeetingStore {
     [330, 'Eux-1', "Je rédige l'ADR d'ici mercredi prochain."],
     [3600, 'Eux-1', 'Merci à tous.'],
   ]);
-  const md = `# Revue d'architecture — export Brindille — ${start.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+  const md = `# Revue d'architecture — export Brindille — ${inWords(start, { day: 'numeric', month: 'long', year: 'numeric' }, 'fr-FR')}
 
 ## En bref
 - L'API temps réel de Brindille (10 appels/s) ne tient pas la reprise initiale.

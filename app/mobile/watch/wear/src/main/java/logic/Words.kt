@@ -67,7 +67,9 @@ class Words(json: String, val lang: String) {
             return Due(due, false)
         }
         val away = ChronoUnit.DAYS.between(today, day)
-        val near = DateTimeFormatter.ofPattern(if (away in -6..6) "EEEE" else if (lang == "fr") "d MMM" else "MMM d", locale).format(day)
+        // French says « 1er janv. », and the system « 1 janv. ».
+        val far = if (lang != "fr") "MMM d" else if (day.dayOfMonth == 1) "d'er' MMM" else "d MMM"
+        val near = DateTimeFormatter.ofPattern(if (away in -6..6) "EEEE" else far, locale).format(day)
         return when {
             away == -1L -> Due(say("late", "day" to get("yesterday")), true)
             away < 0 -> Due(say("late", "day" to near), true)

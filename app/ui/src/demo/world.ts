@@ -200,7 +200,7 @@ export function demoWorld(lang: Lang, now: Date): MockWorld {
     const who = (label: string) => (label === ME ? of(['Moi', 'Me']) : m.names[label] ? of(m.names[label]) : label);
     const section = (name: keyof typeof HEADINGS, lines: string[]) => (lines.length ? `## ${of(HEADINGS[name])}\n${lines.join('\n')}` : '');
     const list = (texts?: Text[]) => (texts ?? []).map((x) => `- ${of(x)}`);
-    const day = (d: Date) => d.toLocaleDateString(en ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const day = (d: Date) => inWords(d, { day: 'numeric', month: 'long', year: 'numeric' }, en ? 'en-GB' : 'fr-FR');
     const base = [
       `# ${of(m.title)} — ${day(m.start)}`,
       section('brief', list(m.brief)),
