@@ -77,6 +77,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("db/meeting_audio.rs", "meeting_audio_files", "a kept file of the trash is not an orphan to delete"),
     ("db/meeting_audio.rs", "meeting_audio_to_encode", "the recording of a meeting of the trash is still encoded"),
     ("db/meeting_audio.rs", "set_meeting_audio_file", "records that encoding"),
+    ("db/mentions.rs", "forget_mentions", "a meeting of the trash made confidential forgets what was said of its actions"),
     ("db/meetings.rs", "agent_sessions", "« Tout supprimer » forgets the sessions of the trash too"),
     ("db/meetings.rs", "any_meeting", "permanent deletion and audio encoding"),
     ("db/meetings.rs", "confidential_meeting_ids", "ids to hide: more of them never shows anything"),

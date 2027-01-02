@@ -387,6 +387,7 @@ pub(super) fn make_confidential(t: &Transaction<'_>, meeting_id: &str, w: &mut W
     // So do its suggested extracts and, when it was not confidential yet, its chapters (issue
     // #1030): a confidential meeting only has those of a summary the local AI writes (D-001).
     t.execute("DELETE FROM extract_suggestions WHERE meeting_id=?1", [meeting_id])?;
+    super::mentions::forget_mentions(t, meeting_id)?;
     if !already {
         t.execute("DELETE FROM chapters WHERE meeting_id=?1", [meeting_id])?;
     }

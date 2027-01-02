@@ -1,7 +1,7 @@
 //! Compte rendu de fin de réunion : génération et analyse de la sortie de l'agent (PLAN §7.1).
 
 use crate::core::{AgentCall, Inner, RunOrigin, SourcesChanged};
-use crate::db::{About, ContinuedAction, NewChapter, NewSuggestion, NewSummary};
+use crate::db::{About, ContinuedAction, NewChapter, NewMention, NewSuggestion, NewSummary};
 use crate::events::CoreEvent;
 use crate::model::{ActionFilter, JobKind, Meeting, NewAction, ReplacedDecision, Tier};
 use anyhow::{Context, Result};
@@ -150,11 +150,7 @@ pub(crate) struct ReplaceJson {
 
 impl ReplaceJson {
     fn decision_id(&self) -> Option<i64> {
-        match &self.id {
-            serde_json::Value::Number(n) => n.as_i64(),
-            serde_json::Value::String(s) => s.trim().trim_start_matches(['D', 'd', '#']).parse().ok(),
-            _ => None,
-        }
+        listed_id(&self.id, &['D', 'd', '#'])
     }
 }
 
@@ -313,6 +309,89 @@ pub(crate) struct ReportJson {
     /// Which of the points to raise, by their number in the request, were covered (#1098).
     #[serde(deserialize_with = "lenient_list")]
     pub agenda: Vec<AgendaJson>,
+    /// What the meeting says of the open actions listed in the request (#1664).
+    #[serde(deserialize_with = "lenient_list")]
+    pub followups: Vec<FollowupJson>,
+}
+
+/// What the meeting says of one of the open actions listed in the request (`id`: `12` or `"#12"`):
+/// `done` or `in_progress`, the time of the transcript line that says it and its sentence, copied.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct FollowupJson {
+    pub id: serde_json::Value,
+    pub status: String,
+    pub at: String,
+    pub quote: String,
+}
+
+/// An id listed in the request as an agent gives it back: a number, or a string with the letter or
+/// sign it was listed with (`marks`).
+fn listed_id(id: &serde_json::Value, marks: &[char]) -> Option<i64> {
+    match id {
+        serde_json::Value::Number(n) => n.as_i64(),
+        serde_json::Value::String(s) => s.trim().trim_start_matches(marks).parse().ok(),
+        _ => None,
+    }
+}
+
+/// The sentences of a line sent at the time `at` that hold `quote`, whole words, whatever the case,
+/// the accents and the punctuation: `None` when no such line says it. `said`: each sentence's text.
+fn quoted(lines: &[crate::prompts::TranscriptLine], said: &HashMap<i64, &str>, at: &str, quote: &str) -> Option<Vec<i64>> {
+    let quote = crate::text::normalize(quote);
+    let quote: Vec<&str> = quote.split_whitespace().collect();
+    let second = crate::inbound::anchor::seconds(at)?;
+    if quote.is_empty() {
+        return None;
+    }
+    lines.iter().filter(|l| l.second() == second).find_map(|l| {
+        // Each word of the line, with the sentence it is in.
+        let words: Vec<(i64, String)> = l
+            .segments
+            .iter()
+            .flat_map(|id| {
+                let text = crate::text::normalize(said.get(id).copied().unwrap_or_default());
+                text.split_whitespace().map(|w| (*id, w.to_string())).collect::<Vec<_>>()
+            })
+            .collect();
+        let found = words.windows(quote.len()).find(|w| w.iter().map(|(_, w)| w.as_str()).eq(quote.iter().copied()))?;
+        let mut ids: Vec<i64> = found.iter().map(|(id, _)| *id).collect();
+        ids.dedup();
+        Some(ids)
+    })
+}
+
+/// What a summary says of the open actions `sent` with the request (id and text, still unchanged):
+/// what names another action, has another status, or quotes what no line sent at its time says, is
+/// dropped. An action said both done and in progress, or restated by the meeting (`continued`), is not
+/// done: it was only spoken of.
+pub(crate) fn mentions(
+    followups: &[FollowupJson],
+    continued: &[i64],
+    sent: &[(i64, String)],
+    lines: &[crate::prompts::TranscriptLine],
+    said: &HashMap<i64, &str>,
+) -> Vec<NewMention> {
+    let mut out: Vec<NewMention> = vec![];
+    for (id, text) in sent {
+        let mut mention: Option<NewMention> = None;
+        for f in followups.iter().filter(|f| listed_id(&f.id, &['#']) == Some(*id)) {
+            let done = match f.status.as_str() {
+                "done" => true,
+                "in_progress" => false,
+                _ => continue,
+            };
+            let Some(segments) = quoted(lines, said, &f.at, &f.quote) else { continue };
+            let m = mention.get_or_insert_with(|| NewMention { action_id: *id, text: text.clone(), done, segment_ids: vec![] });
+            m.done &= done;
+            m.segment_ids.extend(segments.into_iter().filter(|s| !m.segment_ids.contains(s)).collect::<Vec<_>>());
+        }
+        if continued.contains(id) {
+            mention.get_or_insert_with(|| NewMention { action_id: *id, text: text.clone(), done: false, segment_ids: vec![] }).done = false;
+        }
+        out.extend(mention);
+    }
+    out
 }
 
 /// The state of one point to raise, as a summary's block gives it.
@@ -353,6 +432,10 @@ const MAX_REPLACES: usize = 200;
 const MAX_DRAFTS: usize = 20;
 /// Most speakers of the meeting a summary proposes names for.
 const MAX_SPEAKER_NAMES: usize = 100;
+/// Most entries read about the open actions of the request, and longest sentence quoted by one, in
+/// characters.
+const MAX_FOLLOWUPS: usize = 60;
+const MAX_QUOTE_CHARS: usize = 1_000;
 /// Longest decision or action, in characters (a replaced decision's new text too).
 const MAX_ITEM_CHARS: usize = 2_000;
 /// Longest due date of an action, in characters.
@@ -426,6 +509,11 @@ impl ReportJson {
         self.moments.retain(|m| !m.title.is_empty());
         for a in &mut self.agenda {
             a.at = line(a.at.as_deref(), MAX_TIME_CHARS);
+        }
+        self.followups.truncate(MAX_FOLLOWUPS);
+        for f in &mut self.followups {
+            f.at = single_line(&f.at, MAX_TIME_CHARS);
+            f.quote = single_line(&f.quote, MAX_QUOTE_CHARS);
         }
         self
     }
@@ -509,11 +597,12 @@ pub(crate) fn owner_name(owner: &str) -> Option<String> {
 /// the other agents follow the procedure's example.
 #[cfg(test)]
 pub(crate) fn summary_schema() -> serde_json::Value {
-    summary_schema_for(0)
+    summary_schema_for(0, 0)
 }
 
-/// [`summary_schema`] of a meeting with `points` points to raise: their states come with it.
-pub(crate) fn summary_schema_for(points: usize) -> serde_json::Value {
+/// [`summary_schema`] of a meeting with `points` points to raise and `carried` open actions of the
+/// project's earlier meetings: what it says of them comes with it.
+pub(crate) fn summary_schema_for(points: usize, carried: usize) -> serde_json::Value {
     // No backtick in any text, so no fence inside the block. llama.cpp turns the pattern into the
     // string's grammar as it is, so it also leaves out the quote and the backslash (with them the
     // string never ends for the grammar, and the model writes past the object) and every control
@@ -560,6 +649,19 @@ pub(crate) fn summary_schema_for(points: usize) -> serde_json::Value {
         });
         if let Some(required) = schema["required"].as_array_mut() {
             required.push("agenda".into());
+        }
+    }
+    if carried > 0 {
+        schema["properties"]["followups"] = serde_json::json!({
+            "type": "array",
+            "maxItems": carried,
+            "items": object(
+                serde_json::json!({ "id": { "type": "integer" }, "status": { "enum": ["done", "in_progress"] }, "at": text(), "quote": text() }),
+                &["id", "status", "at", "quote"],
+            ),
+        });
+        if let Some(required) = schema["required"].as_array_mut() {
+            required.push("followups".into());
         }
     }
     schema
@@ -1322,7 +1424,10 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
     let points: Vec<i64> = crate::points::of(&notes, meeting).iter().take(crate::points::MAX_POINTS).map(|p| p.note.id).collect();
     let call = AgentCall {
         project_rev,
-        json_schema: Some(crate::agents::JsonOutput { schema: summary_schema_for(points.len()), only: false }),
+        json_schema: Some(crate::agents::JsonOutput {
+            schema: summary_schema_for(points.len(), ctx.carried.as_ref().map_or(0, |c| c.actions.len())),
+            only: false,
+        }),
         // The request only goes to the agent it was prepared for.
         agent: Some(origin.agent.clone()),
         // Confidential: the local AI only, and the summary is saved under that scope (D-001).
@@ -1372,6 +1477,7 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
     // In the order of `new`; a continued action keeps its own row and gets none.
     let action_sources: Vec<Vec<i64>> = new.iter().map(|(pos, _)| sources.actions.get(*pos).cloned().unwrap_or_default()).collect();
     let sent_text = |id: i64| ctx.carried.as_ref().and_then(|c| c.actions.iter().find(|a| a.id == id)).map(|a| a.text.clone());
+    let restated: Vec<i64> = continued.iter().filter_map(|a| a.continues).collect();
     let continued: Vec<ContinuedAction> = continued
         .iter()
         .filter_map(|a| {
@@ -1380,6 +1486,10 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
             Some(ContinuedAction { id, text: sent_text(id)?, due: due.to_string() })
         })
         .collect();
+    // What the meeting says of the open actions it was given: only what quotes a sentence sent.
+    let said: HashMap<i64, &str> = segments.iter().map(|s| (s.id, s.text.as_str())).collect();
+    let sent: Vec<(i64, String)> = carried_ids.iter().filter_map(|id| Some((*id, sent_text(*id)?))).collect();
+    let mentions = mentions(&parsed.followups, &restated, &sent, &lines, &said);
     #[cfg(test)]
     {
         crate::core::pause::reached("summary");
@@ -1412,6 +1522,7 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
             suggestions: &suggestions,
             decision_sources: &sources.decisions,
             action_sources: &action_sources,
+            mentions: &mentions,
         })
         .map_err(|e| SourcesChanged::with_origin(e, origin.clone()))?;
     inner.db.set_summary_points(&point_states(&parsed.agenda, &points, &lines))?;

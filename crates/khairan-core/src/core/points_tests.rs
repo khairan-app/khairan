@@ -191,8 +191,8 @@ fn the_answer_is_read_leniently() {
 fn the_local_schema_has_the_points_only_when_there_are_some() {
     let without = crate::report::summary_schema();
     assert!(without["properties"].get("agenda").is_none());
-    assert_eq!(without, crate::report::summary_schema_for(0));
-    let with = crate::report::summary_schema_for(3);
+    assert_eq!(without, crate::report::summary_schema_for(0, 0));
+    let with = crate::report::summary_schema_for(3, 0);
     assert_eq!(with["properties"]["agenda"]["maxItems"], 3);
     assert!(with["required"].as_array().unwrap().contains(&serde_json::json!("agenda")));
 }

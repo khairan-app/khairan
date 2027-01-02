@@ -2,7 +2,7 @@
 
 use super::Core;
 use crate::events::CoreEvent;
-use crate::model::{BriefMeeting, ProjectBrief, ProjectDetail};
+use crate::model::{Action, ActionFilter, BriefMeeting, ProjectBrief, ProjectDetail};
 use anyhow::{Context, Result, bail};
 
 impl Core {
@@ -76,6 +76,7 @@ impl Core {
     /// The brief of the project for a meeting that starts at `before`, other than `exclude`.
     pub(crate) fn brief_of_project(&self, id: i64, before: &str, exclude: Option<&str>) -> Result<ProjectBrief> {
         let mut brief = ProjectBrief { actions: crate::action_check::open_actions(&self.inner, id)?, ..Default::default() };
+        self.inner.db.add_said_done(&mut brief.actions)?;
         if let Some(last) = self.inner.db.last_project_meeting(id, before, exclude)? {
             self.add_last_meeting(&mut brief, last)?;
         }
@@ -93,6 +94,9 @@ impl Core {
         // Asked after the reads: what they gave is dropped if it may no longer be shown.
         if self.inner.db.get_meeting(&last.id)?.is_none_or(|m| m.confidential) {
             brief.actions.retain(|a| a.meeting_id != last.id);
+            for a in &mut brief.actions {
+                a.said_done = a.said_done.take().filter(|s| s.meeting_id != last.id);
+            }
             return Ok(());
         }
         brief.decisions = decisions;
@@ -113,6 +117,34 @@ impl Core {
     /// Dismisses the agent's check of an action (the action itself is unchanged).
     pub fn dismiss_action_check(&self, action_id: i64) -> Result<()> {
         if !self.inner.db.clear_action_check(action_id)? {
+            bail!("action introuvable");
+        }
+        self.inner.emit(CoreEvent::MeetingsChanged);
+        Ok(())
+    }
+
+    /// The actions as the interface lists them: with what a later meeting said of them, and those to
+    /// ask about again (#1664).
+    pub fn list_actions(&self, f: &ActionFilter) -> Result<Vec<Action>> {
+        let mut actions = self.inner.db.list_actions(f)?;
+        self.inner.db.add_said_done(&mut actions)?;
+        self.inner.db.add_ask_again(&mut actions)?;
+        Ok(actions)
+    }
+
+    /// Leaves open an action that a meeting said was done: the suggestion goes, and does not come back
+    /// with a summary written again. The action itself is unchanged.
+    pub fn leave_action_open(&self, action_id: i64) -> Result<()> {
+        if !self.inner.db.leave_action_open(action_id)? {
+            bail!("action introuvable");
+        }
+        self.inner.emit(CoreEvent::MeetingsChanged);
+        Ok(())
+    }
+
+    /// The user says that an action is still to be done: it is not asked about again for a month.
+    pub fn keep_action(&self, action_id: i64) -> Result<()> {
+        if !self.inner.db.keep_action(action_id)? {
             bail!("action introuvable");
         }
         self.inner.emit(CoreEvent::MeetingsChanged);

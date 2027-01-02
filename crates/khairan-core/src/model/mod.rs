@@ -585,6 +585,24 @@ pub struct Action {
     /// Transcript sentences the action comes from, when its summary named them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ItemSource>,
+    /// What a later meeting of the project said of it, when it says that the action is done and the
+    /// user has not answered (#1664): given to the app's interface only, as `ask_again`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_done: Option<ActionSaidDone>,
+    /// Open, with no due date, and not a word of it for a month: to ask whether it still stands.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask_again: bool,
+}
+
+/// The meeting that says an open action of an earlier one is done: a suggestion the user confirms.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActionSaidDone {
+    pub meeting_id: String,
+    pub meeting_title: Option<String>,
+    pub meeting_started_at: String,
+    /// The sentences that say it, as they are in the transcript now.
+    pub quote: String,
+    pub source: ItemSource,
 }
 
 /// Action about to be saved with its meeting's summary.
@@ -750,6 +768,10 @@ pub struct MeetingDetail {
     /// `people`; absent when nothing is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub point_states: Vec<NotePoint>,
+    /// The open actions of the project's earlier meetings that this one says are done (#1664), each
+    /// with its `said_done`: given to the app's interface only, as `people`; absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions_said_done: Vec<Action>,
 }
 
 /// What is kept about a point to raise, on its line of the notepad.

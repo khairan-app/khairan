@@ -106,6 +106,7 @@ impl Core {
         let Some(last) = earlier.into_iter().next() else { return Ok(ProjectBrief::default()) };
         let mut brief =
             ProjectBrief { actions: db.open_actions_of_meetings(&ids)?, same_invitees: prepared.series.is_none(), ..Default::default() };
+        db.add_said_done(&mut brief.actions)?;
         self.add_last_meeting(&mut brief, last)?;
         Ok(brief)
     }

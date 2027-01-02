@@ -889,7 +889,7 @@
       {:else if tab === 'actions'}
         <section aria-labelledby="psec-actions">
           {@render heading('actions', t('Actions'), openActions.length)}
-          <ProjectActions bind:this={actionsView} {project} {actions} {corrections} {checking} {checkActions} bind:actionStatus />
+          <ProjectActions bind:this={actionsView} {project} {actions} {corrections} {checking} {checkActions} reload={load} bind:actionStatus />
         </section>
         <section class="lower" aria-labelledby="psec-decisions">
           {@render heading('decisions', t('Décisions'), decisions.length)}

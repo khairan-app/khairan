@@ -189,6 +189,7 @@ pub(super) fn write_summary(
         suggestions: &[],
         decision_sources: &in_turn(decisions.len()),
         action_sources: &in_turn(actions.len()),
+        mentions: &[],
     })
     .unwrap();
 }

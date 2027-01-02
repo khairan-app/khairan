@@ -53,6 +53,23 @@ L'agent peut vérifier les actions en attente d'un projet, en lecture seule, dan
 connecteurs : pour chacune, il propose un état avec sa preuve (changement fusionné, ticket fermé…),
 que vous confirmez ou écartez. Khairan ne ferme jamais une action tout seul.
 
+### Actions dites faites, et actions oubliées
+
+Quand quelqu'un dit, dans une réunion du projet, qu'une action laissée ouverte par une réunion
+précédente est faite, Khairan propose de la cocher, avec la phrase et la réunion : « Dite faite le
+12 mars : « … » ». Vous pouvez la **Cocher** ou la **Laisser ouverte** : une action laissée ouverte
+n'est plus proposée pour ce que cette réunion a dit, même si son compte rendu est réécrit. La
+proposition s'affiche sur la réunion, dans « Décisions & actions », sur le projet et dans le brief
+avant la prochaine réunion ; quand la vérification de l'agent a aussi trouvé quelque chose, les deux
+s'affichent ensemble. Un aparté n'est jamais cité, une réunion confidentielle ne propose rien, et une
+réunion mise à la corbeille emporte ses propositions.
+
+Une action ouverte, sans échéance, dont aucun compte rendu n'a parlé depuis un mois est listée à
+part, sous **Toujours d'actualité ?** : **Garder** (la question ne revient pas avant un mois),
+**Donner une date** ou **Abandonner**. Il n'y a pas de notification. Tout cela reste sur l'ordinateur
+qui a écrit les comptes rendus : vos autres appareils ne reçoivent que l'action une fois cochée,
+datée ou abandonnée.
+
 À la demande, l'agent rédige aussi un état du projet (où il en est, points d'attention, prochaines
 étapes), tenu à jour après chaque nouveau compte rendu et oublié quand une de ses réunions devient
 confidentielle, est supprimée (mise à la corbeille comprise) ou change de projet (jusqu'au compte

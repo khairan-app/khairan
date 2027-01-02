@@ -28,7 +28,7 @@ export const WORKS: ReadonlySet<string> = new Set(words(`
   upcoming plan_meeting get_participants set_participants find_people get_person merge_people separate_person
 
   list_actions list_decisions set_action_status update_action update_decision remove_action restore_action
-  restore_decision dismiss_action_check
+  restore_decision dismiss_action_check leave_action_open keep_action
 
   list_projects get_project create_project update_project set_project_settings set_project_archived delete_project
   preview_delete_projects delete_projects merge_projects project_brief meeting_brief list_project_reports suggest_project

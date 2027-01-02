@@ -825,6 +825,8 @@ pub fn run() {
             commands::delete_local_model,
             commands::check_project_actions,
             commands::dismiss_action_check,
+            commands::leave_action_open,
+            commands::keep_action,
             commands::refresh_project_status,
             commands::apply_context_proposal,
             commands::dismiss_context_proposal,

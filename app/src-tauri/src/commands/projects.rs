@@ -335,6 +335,18 @@ pub(crate) fn dismiss_action_check(window: tauri::WebviewWindow, st: State<'_, A
     st.core.dismiss_action_check(id).map_err(er)
 }
 
+#[tauri::command(async)]
+pub(crate) fn leave_action_open(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.leave_action_open(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn keep_action(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.keep_action(id).map_err(er)
+}
+
 /// Read-only: also called by the menu bar panel before it starts listening.
 #[tauri::command(async)]
 pub(crate) fn suggest_project(st: State<'_, AppState>, title: Option<String>, meeting_id: Option<String>) -> R<Option<i64>> {

@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 /// The columns an action keeps while removed, besides its id and sources.
 const KEPT: &str = "meeting_id, owner, text, due, status, merged_from, source, due_restated, summary_text, summary_owner, \
-                    owner_edited, due_edited_at";
+                    owner_edited, due_edited_at, kept_at";
 
 /// A value once corrected: `(value now, the summary's own when they differ)`.
 fn corrected<T: PartialEq>(was: T, summary: Option<T>, new: T) -> (T, Option<T>) {
@@ -75,6 +75,7 @@ impl Db {
                      WHERE id=?1",
                     [id],
                 )?;
+                super::mentions::withdraw_said_done(t, id)?;
             }
             Ok(true)
         })

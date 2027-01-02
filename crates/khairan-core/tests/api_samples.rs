@@ -500,6 +500,18 @@ fn action(full: bool) -> Action {
             stale: true,
         }),
         source: full.then(|| item_source(true)),
+        said_done: full.then(|| said_done(true)),
+        ask_again: full,
+    }
+}
+
+fn said_done(full: bool) -> ActionSaidDone {
+    ActionSaidDone {
+        meeting_id: "m2".into(),
+        meeting_title: full.then(|| "Suivi Nova".into()),
+        meeting_started_at: AT.into(),
+        quote: "La note est publiée.".into(),
+        source: item_source(full),
     }
 }
 
@@ -644,6 +656,7 @@ fn detail(full: bool) -> MeetingDetail {
         tags: vec!["à relire".into(); list(1)],
         people: vec![PersonRef { key: "lea martin".into(), name: "Léa Martin".into() }; list(1)],
         point_states: vec![note_point(true); list(1)],
+        actions_said_done: vec![action(full); list(1)],
     }
 }
 
@@ -1925,6 +1938,7 @@ fn samples() -> Value {
         "SearchHit": json!([hit("title"), hit("segment"), hit("extract"), hit("memo"), hit("memo_file"), hit("bare")]),
         "Action": pair(action(true), action(false)),
         "ItemSource": pair(item_source(true), item_source(false)),
+        "ActionSaidDone": pair(said_done(true), said_done(false)),
         "Decision": pair(decision(true), decision(false)),
         "Connector": json!([connector]),
         "Repo": json!([repo]),

@@ -299,6 +299,8 @@ pub const COMMANDS: &[&str] = &[
     "import_project_file",
     "check_project_actions",
     "dismiss_action_check",
+    "leave_action_open",
+    "keep_action",
     "refresh_project_status",
     "apply_context_proposal",
     "dismiss_context_proposal",
@@ -1113,7 +1115,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         | "set_unsaved_changes"
         | "notes_saved" => ok(Value::Null),
         "search" => ok(db.search_filtered(&a.s("query")?, 100, a.opt("projectId")?, a.opt::<String>("tag")?.as_deref()).map_err(e)?),
-        "list_actions" => ok(db.list_actions(&a.opt::<ActionFilter>("filter")?.unwrap_or_default()).map_err(e)?),
+        "list_actions" => ok(core.list_actions(&a.opt::<ActionFilter>("filter")?.unwrap_or_default()).map_err(e)?),
         "set_action_status" => {
             let st = a.s("status")?;
             if st != "open" && st != "done" {
@@ -1201,6 +1203,8 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "check_project_actions" => ok(core.check_project_actions(a.get("id")?).map_err(e)?),
         "dismiss_action_check" => ok(core.dismiss_action_check(a.get("id")?).map_err(e)?),
+        "leave_action_open" => ok(core.leave_action_open(a.get("id")?).map_err(e)?),
+        "keep_action" => ok(core.keep_action(a.get("id")?).map_err(e)?),
         "refresh_project_status" => ok(core.refresh_project_status(a.get("id")?).map_err(e)?),
         "apply_context_proposal" => ok(core.apply_context_proposal(a.get("id")?, a.opt::<String>("proposal")?.as_deref()).map_err(e)?),
         "dismiss_context_proposal" => ok(core.dismiss_context_proposal(a.get("id")?).map_err(e)?),

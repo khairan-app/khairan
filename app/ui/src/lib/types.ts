@@ -733,6 +733,19 @@ export type Action = {
   check?: ActionCheck;
   /** Transcript sentences its summary names; absent when none. */
   source?: ItemSource;
+  /** What a later meeting says of it, when that is « done » and the user has not answered (#1664). */
+  said_done?: ActionSaidDone;
+  /** Open, without a due date, and not a word of it for a month (`list_actions` only). */
+  ask_again?: boolean;
+};
+
+/** A meeting that says an open action is done: the sentences that say it. A suggestion, never an action ticked. */
+export type ActionSaidDone = {
+  meeting_id: string;
+  meeting_title: string | null;
+  meeting_started_at: string;
+  quote: string;
+  source: ItemSource;
 };
 
 export type ActionCheck = {
@@ -773,6 +786,8 @@ export type MeetingDetail = {
   people?: PersonRef[];
   /** What is kept about its points to raise (#1098); absent when nothing is. */
   point_states?: NotePoint[];
+  /** The open actions of the project's earlier meetings that this one says are done; absent when none. */
+  actions_said_done?: Action[];
 };
 
 /**

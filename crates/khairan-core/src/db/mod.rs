@@ -23,6 +23,7 @@ mod memo_lines;
 pub(crate) mod memo_sync;
 pub(crate) mod memo_sync_attachments;
 pub(crate) mod memo_versions;
+mod mentions;
 pub(crate) mod note_boxes;
 mod plain_line;
 pub(crate) use plain_line::plain_line;
@@ -62,6 +63,7 @@ pub use extracts::{ExtractFilter, MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
 pub(crate) use jobs::{AbandonedJob, RecoveredJobs, TEXT_TRIES};
 pub(crate) use links::Candidate;
 pub(crate) use meetings::AgentSession;
+pub(crate) use mentions::NewMention;
 pub(crate) use merges::MergedMeeting;
 pub(crate) use people::{NameSeen, Role};
 pub(crate) use privacy::{FromTrash, TrashedRun, Withdrawn};
@@ -153,6 +155,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/068_phone_questions.sql"),
     include_str!("migrations/069_device_ai.sql"),
     include_str!("migrations/070_meetings_elsewhere.sql"),
+    include_str!("migrations/071_action_mentions.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -229,6 +232,7 @@ const MEETING_TABLES: &[&str] = &[
     "extracts",
     "chapters",
     "extract_suggestions",
+    "action_mentions",
     "meeting_tags",
     "meeting_origins",
     "actions",
