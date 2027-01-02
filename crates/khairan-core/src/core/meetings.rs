@@ -21,6 +21,13 @@ impl Core {
         d.translations = super::report_translations::of(&self.inner, &d)?;
         d.transcript_translations = super::transcript_translations::of(&self.inner, &d)?;
         d.point_states = self.inner.db.note_points(id)?;
+        self.inner.db.add_said_done(&mut d.actions)?;
+        if let Some(project) = d.meeting.project_id.filter(|_| !d.meeting.confidential) {
+            let mut others = self.inner.db.readable_open_actions(project)?;
+            self.inner.db.add_said_done(&mut others)?;
+            others.retain(|a| a.said_done.as_ref().is_some_and(|s| s.meeting_id == id));
+            d.actions_said_done = others;
+        }
         Ok(Some(d))
     }
 

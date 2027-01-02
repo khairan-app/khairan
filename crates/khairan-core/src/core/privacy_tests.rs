@@ -2104,6 +2104,7 @@ fn a_summary_is_saved_whole() {
             suggestions: &[],
             decision_sources: &[],
             action_sources: &[],
+            mentions: &[],
         })
     };
     let state = || {

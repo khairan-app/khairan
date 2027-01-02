@@ -3,12 +3,14 @@
   // l'agent), décisions et questions laissées par la dernière réunion. Sans projet (#1722), celle de
   // la même série d'agenda, sinon avec les mêmes personnes.
   import { onMount } from 'svelte';
+  import { actionChange, onActionUndone } from '../actionUndo';
   import { api, onEvent } from '../api';
-  import type { ActionCheck, ProjectBrief } from '../types';
+  import type { Action, ProjectBrief } from '../types';
   import { href } from '../router.svelte';
   import { dayLabel, shortDate } from '../format';
-  import { isOverdue, overdueFirst } from '../group';
-  import { t, tk, tn } from '../i18n.svelte';
+  import { CHECK_LABEL, isOverdue, overdueFirst } from '../group';
+  import { t, tn } from '../i18n.svelte';
+  import ActionSuggestion from './ActionSuggestion.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
   import { ownerName } from './speakers';
@@ -27,12 +29,6 @@
     onbrief?: (brief: ProjectBrief | null) => void;
   } = $props();
 
-  const CHECK_LABEL: Record<ActionCheck['status'], string> = {
-    done: tk('Semble faite'),
-    in_progress: tk('En cours'),
-    not_started: tk('Pas commencée'),
-    unknown: tk('Rien trouvé'),
-  };
 
   let brief = $state<ProjectBrief | null>(null);
   /** The read in progress: an answer to an older one, or to a card since replaced, changes nothing. */
@@ -52,12 +48,19 @@
   onMount(() => {
     load();
     // A summary edited or written again says `steno://report` only.
-    const offs = [onEvent('steno://meetings', load), onEvent('steno://report', load)];
+    const offs = [onEvent('steno://meetings', load), onEvent('steno://report', load), onActionUndone(load)];
     return () => {
       read++;
       for (const off of offs) off();
     };
   });
+
+  async function tickAction(a: Action) {
+    const offerUndo = actionChange(a, true);
+    await api.setActionStatus(a.id, 'done');
+    offerUndo();
+    await load();
+  }
 
   const actions = $derived(
     overdueFirst(brief?.actions ?? []),
@@ -102,8 +105,9 @@
                   </span>
                 {/if}
               </span>
-              {#if a.check}<span class="chk {a.check.status}" title={a.check.evidence}>{t(CHECK_LABEL[a.check.status])}</span>{/if}
+              {#if a.check && !a.said_done}<span class="chk {a.check.status}" title={a.check.evidence}>{t(CHECK_LABEL[a.check.status])}</span>{/if}
               {#if a.due}<span class="due">{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{dueLabel(a.due)}</span>{/if}
+              {#if a.said_done}<ActionSuggestion action={a} said={a.said_done} tick={() => tickAction(a)} reload={load} />{/if}
             </li>
           {/each}
         </ul>
@@ -136,8 +140,9 @@
   .late { color: var(--danger, var(--warn)); }
   .bh .late { font-size: var(--fs-micro); font-weight: 600; padding: 1px 7px; border-radius: var(--r-pill); background: var(--warn-soft); }
   .items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-  .items li { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-body); line-height: 1.45; }
+  .items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: var(--fs-body); line-height: 1.45; }
   .items li :global(.icon) { color: var(--ok); flex: none; }
+  .items li > .grow { flex: 1 1 0; min-width: 0; }
   .chk { font-size: var(--fs-micro); font-weight: 600; color: var(--text-2); padding: 1px 7px; border-radius: var(--r-pill); background: var(--surface-2); flex: none; }
   .chk.done { background: var(--accent-soft); color: var(--accent-text); }
   .due { font-size: var(--fs-meta); color: var(--text-3); flex: none; }

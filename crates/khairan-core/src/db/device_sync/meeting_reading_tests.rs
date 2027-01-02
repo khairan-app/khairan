@@ -600,7 +600,7 @@ fn every_write_of_a_meeting_marks_it_once() {
 /// The tables of a meeting, and for each the columns that stay on this computer. A new one is told to the user's other
 /// devices (what `meetings.rs` reads, what `tracking.rs` follows, `docs/contracts.md` §10), or is said here.
 const TOLD: [(&str, &[&str]); 17] = [
-    ("actions", &[]),
+    ("actions", &["kept_at"]),
     ("chapters", &[]),
     ("context_files", &[]),
     ("decisions", &[]),
@@ -612,7 +612,7 @@ const TOLD: [(&str, &[&str]); 17] = [
     ("meeting_tags", &[]),
     ("meetings", &["agent_provider", "agent_session_id", "correlation", "language"]),
     ("notes", &["point_state", "point_by", "point_at_s", "carried_to"]),
-    ("removed_actions", &[]),
+    ("removed_actions", &["kept_at"]),
     ("report_refs", &[]),
     ("reports", &["version"]),
     ("segments", &["request_id", "merged_from"]),
@@ -623,10 +623,11 @@ const TOLD: [(&str, &[&str]); 17] = [
 const NAMING: [&str; 3] = ["action_sources", "decision_sources", "extract_segments"];
 
 /// The same, that stay.
-const NAMING_HERE: [&str; 1] = ["extract_suggestion_segments"];
+const NAMING_HERE: [&str; 2] = ["action_mention_segments", "extract_suggestion_segments"];
 
 /// Those that stay whole.
-const NOT_TOLD: [&str; 9] = [
+const NOT_TOLD: [&str; 10] = [
+    "action_mentions",
     "drafts",
     "extract_suggestions",
     "jobs",
@@ -660,7 +661,9 @@ fn everything_there_is_of_a_meeting_marks_it_or_is_known_to_stay() {
             tables.iter().map(String::as_str).collect::<Vec<_>>().join("','")
         ),
     );
-    assert_eq!(naming, [&NAMING[..], &NAMING_HERE].concat());
+    let mut known = [&NAMING[..], &NAMING_HERE].concat();
+    known.sort_unstable();
+    assert_eq!(naming, known);
     // A meeting that is made is told with what names it, or with the import that is written in it.
     let made: Vec<&str> = TOLD.iter().map(|(table, _)| *table).filter(|table| !["meetings", "meeting_shares"].contains(table)).collect();
     let mut wrong = columns_marked_wrong(&db, Kind::Meeting, &id, "meeting_id", &TOLD);

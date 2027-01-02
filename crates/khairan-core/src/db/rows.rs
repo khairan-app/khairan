@@ -129,6 +129,8 @@ pub(super) fn action_row_at(r: &Row<'_>, notes_rev: i64, check_rev_col: usize) -
             None => None,
         },
         source: None,
+        said_done: None,
+        ask_again: false,
     })
 }
 

@@ -48,6 +48,21 @@ The agent can check a project's pending actions, read-only, in its repositories 
 each one it suggests a status with its evidence (a merged change, a closed ticket…), and you confirm
 or dismiss it. Khairan never closes an action by itself.
 
+### Actions said to be done, and forgotten ones
+
+When someone says in a project's meeting that an action left open by an earlier one is done, Khairan
+suggests ticking it, with the sentence and the meeting: "Said to be done on 12 March: “…”". **Tick**
+it or **Leave open**: an action left open is not suggested again for what that meeting said, even
+if its summary is written again. The suggestion shows on the meeting, in « Decisions & actions », on
+the project and in the brief before the next meeting; when the agent's check also found something,
+both show together. An aside is never quoted, a confidential meeting suggests nothing, and a meeting
+moved to the trash takes its suggestions with it.
+
+An open action with no due date that no summary has mentioned for a month is listed apart, under
+**Still relevant?**: **Keep** it (you are not asked again for a month), **Set a date**, or **Drop** it.
+There is no notification. Both stay on the computer that wrote the summaries: your other devices only
+get the action once ticked, dated or dropped.
+
 On request, the agent also writes a project status (where it stands, points of attention, next
 steps), kept up to date after each new summary and forgotten when one of its meetings is made
 confidential, deleted (moved to the trash included) or moved (until the next summary). That

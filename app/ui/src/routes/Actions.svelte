@@ -9,7 +9,9 @@
   import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import NoteBoxes from '../lib/components/NoteBoxes.svelte';
+  import ActionSuggestion from '../lib/components/ActionSuggestion.svelte';
   import SourceLinks from '../lib/components/SourceLinks.svelte';
+  import StillRelevant from '../lib/components/StillRelevant.svelte';
   import { hasSource } from '../lib/sources';
   import EditButton from '../lib/components/EditButton.svelte';
   import ItemEditor from '../lib/components/ItemEditor.svelte';
@@ -91,7 +93,11 @@
 
   const title = (item: Action | Decision) => item.meeting_title ?? t('Réunion');
 
-  let list: HTMLUListElement | undefined = $state();
+  // Listed apart, under the others (#1664): open for a month, with no date and not a word of them.
+  const current = $derived(actions.filter((a) => !(a.ask_again && a.status === 'open')));
+  const asked = $derived(actions.filter((a) => a.ask_again && a.status === 'open'));
+
+  let list: HTMLElement | undefined = $state();
   let statusFilter: HTMLSelectElement | undefined = $state();
   let announcement = $state('');
 
@@ -129,7 +135,7 @@
       if (status === 'all') return;
       // The row leaves the filtered list shortly after: the focus goes on to the next action
       // instead of falling back to the top of the window (issue #291).
-      const index = actions.indexOf(a);
+      const index = [...current, ...asked].indexOf(a);
       setTimeout(async () => {
         await loadActions();
         await refocusList(list, 'input.tick', index, statusFilter);
@@ -139,6 +145,30 @@
     }
   }
 </script>
+
+{#snippet actionRow(a: Action)}
+  <li class:done={a.status === 'done'}>
+    {#if corrections.editing === `action-${a.id}`}
+      <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due} owners={ownerNames}
+        onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
+    {:else}
+    <input class="tick" data-action={a.id} type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
+    <div class="grow">
+      <p class="txt">{a.text}</p>
+      <p class="sub small">
+        <a href={href(`/meetings/${a.meeting_id}`)}><Icon name="meetings" size={12} />{title(a)}</a>
+        {#if a.meeting_started_at}<span class="sep">·</span>{dayLabel(a.meeting_started_at)}{/if}
+      </p>
+      {#if hasSource(a.source)}<p class="src-row"><SourceLinks mode="link" meetingId={a.meeting_id} source={a.source} label={a.text} /></p>{/if}
+      {#if a.said_done && a.status === 'open'}<ActionSuggestion action={a} said={a.said_done} tick={() => toggle(a, true)} reload={loadActions} />{/if}
+      {#if a.ask_again && a.status === 'open'}<StillRelevant action={a} {corrections} reload={loadActions} />{/if}
+    </div>
+    <span class="owner">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(ownerName(a))}</span>{/if}{ownerName(a)}</span>
+    <DueDate action={a} />
+    <EditButton key="action-{a.id}" text={a.text} onclick={() => corrections.open(`action-${a.id}`)} />
+    {/if}
+  </li>
+{/snippet}
 
 <div class="page scroll">
   <div class="inner">
@@ -183,29 +213,16 @@
     <p class="sr-only" role="status">{announcement}</p>
     {#if view === 'actions'}
       {#if actions.length}
-        <ul class="list" bind:this={list}>
-          {#each actions as a (a.id)}
-            <li class:done={a.status === 'done'}>
-              {#if corrections.editing === `action-${a.id}`}
-                <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due} owners={ownerNames}
-                  onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
-              {:else}
-              <input class="tick" data-action={a.id} type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
-              <div class="grow">
-                <p class="txt">{a.text}</p>
-                <p class="sub small">
-                  <a href={href(`/meetings/${a.meeting_id}`)}><Icon name="meetings" size={12} />{title(a)}</a>
-                  {#if a.meeting_started_at}<span class="sep">·</span>{dayLabel(a.meeting_started_at)}{/if}
-                </p>
-                {#if hasSource(a.source)}<p class="src-row"><SourceLinks mode="link" meetingId={a.meeting_id} source={a.source} label={a.text} /></p>{/if}
-              </div>
-              <span class="owner">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(ownerName(a))}</span>{/if}{ownerName(a)}</span>
-              <DueDate action={a} />
-              <EditButton key="action-{a.id}" text={a.text} onclick={() => corrections.open(`action-${a.id}`)} />
-              {/if}
-            </li>
-          {/each}
-        </ul>
+        <div bind:this={list}>
+          {#if current.length}<ul class="list">{#each current as a (a.id)}{@render actionRow(a)}{/each}</ul>{/if}
+          {#if asked.length}
+            <section class="asked" aria-labelledby="asked-h">
+              <h2 id="asked-h">{t('Toujours d’actualité ?')}</h2>
+              <p class="small faint">{t('Ouvertes depuis plus d’un mois, sans échéance ni nouvelles.')}</p>
+              <ul class="list">{#each asked as a (a.id)}{@render actionRow(a)}{/each}</ul>
+            </section>
+          {/if}
+        </div>
       {:else if nothing}
         <div class="empty">
           <Icon name="check" size={24} stroke={1.5} />
@@ -248,6 +265,9 @@
   .page { height: 100%; }
   .inner { max-width: 900px; padding: 32px 40px 56px; }
   .head { margin-bottom: 18px; }
+  .asked { margin-top: 24px; }
+  .asked h2 { font-size: 13px; font-weight: 600; }
+  .asked > p { margin: 2px 0 8px; }
   .filters { gap: 8px; margin-bottom: 16px; }
   .filters .input { width: auto; height: 30px; font-size: 12.5px; }
   .filters .dl { gap: 6px; }

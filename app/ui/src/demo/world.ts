@@ -325,6 +325,12 @@ export function demoWorld(lang: Lang, now: Date): MockWorld {
     ],
     questions: [['Qui regarde le tableau de bord des erreurs pendant la bascule ?', 'Who watches the error dashboard during the switch?']],
   });
+  // What the daily says of the sprint planning's first action.
+  const moved = daily.segments[1];
+  planning.actions[0].said_done = {
+    meeting_id: DAILY, meeting_title: daily.meeting.title, meeting_started_at: daily.meeting.started_at, quote: moved.text,
+    source: { segment_ids: [moved.id], t0: moved.t0, t1: moved.t1 },
+  };
   const [, thousand] = planning.decisions;
   thousand.replaced_in = DAILY;
   thousand.replaced_by = daily.decisions[0].text;

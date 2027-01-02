@@ -1,7 +1,8 @@
 // Regroupements et prédicats purs utilisés par les listes (réunions, recherche, actions).
 
 import { dayLabel, isoDate } from './format';
-import type { Action, MeetingSummary, SearchHit } from './types';
+import { tk } from './i18n.svelte';
+import type { Action, ActionCheck, MeetingSummary, SearchHit } from './types';
 
 /** Regroupe des réunions (déjà triées) par jour : « Aujourd'hui », « Hier », « Lundi 24 novembre »… */
 export function groupByDay(list: MeetingSummary[]): { day: string; items: MeetingSummary[] }[] {
@@ -121,3 +122,11 @@ export function upsertById<T extends { id: number }>(list: T[], item: T): boolea
   else list[i] = item;
   return i < 0;
 }
+
+/** What the agent's check of an action found, in the French source text. */
+export const CHECK_LABEL: Record<ActionCheck['status'], string> = {
+  done: tk('Semble faite'),
+  in_progress: tk('En cours'),
+  not_started: tk('Pas commencée'),
+  unknown: tk('Rien trouvé'),
+};

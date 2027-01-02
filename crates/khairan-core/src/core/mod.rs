@@ -30,6 +30,8 @@ mod meetings;
 mod memo_folders;
 #[cfg(test)]
 mod memo_versions_tests;
+#[cfg(test)]
+mod mentions_tests;
 pub(crate) use memo_folders::{MAX_FOLDER_NAME_CHARS, imported_folder_name};
 #[cfg(test)]
 mod memo_folders_tests;

@@ -998,6 +998,10 @@ export const api = {
   checkProjectActions: (id: number) => call<null>('check_project_actions', { id }),
   /** Écarte la vérification proposée pour une action (l'action ne change pas). */
   dismissActionCheck: (id: number) => call<null>('dismiss_action_check', { id }),
+  /** Leaves open an action a meeting says is done: it is not suggested again for what was said so far. */
+  leaveActionOpen: (id: number) => call<null>('leave_action_open', { id }),
+  /** The action still stands: not asked about again for a month. */
+  keepAction: (id: number) => call<null>('keep_action', { id }),
   /** Fait réécrire l'état du projet par l'agent (en tâche de fond). */
   refreshProjectStatus: (id: number) => call<null>('refresh_project_status', { id }),
   /** Replaces the base context with the agent's proposal, refused if it is no longer `proposal` (the one shown). */

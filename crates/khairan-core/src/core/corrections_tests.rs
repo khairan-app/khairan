@@ -67,6 +67,7 @@ fn summarize(core: &Core, meeting_id: &str, decisions: &[&str], actions: &[NewAc
             suggestions: &[],
             decision_sources: &[],
             action_sources: &[],
+            mentions: &[],
         })
         .unwrap();
 }
@@ -474,6 +475,7 @@ fn a_replacing_decision_corrected_is_quoted_corrected() {
             suggestions: &[],
             decision_sources: &[],
             action_sources: &[],
+            mentions: &[],
         })
         .unwrap();
     let later = core.db().decisions("later").unwrap()[0].id;
@@ -496,6 +498,7 @@ fn a_replacing_decision_corrected_is_quoted_corrected() {
             suggestions: &[],
             decision_sources: &[],
             action_sources: &[],
+            mentions: &[],
         })
         .unwrap();
     assert_eq!(by(&core), s("Décaler au 19 janvier"), "written again: still the corrected words");

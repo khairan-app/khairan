@@ -116,6 +116,8 @@ pub(crate) struct NewSummary<'a> {
     pub decision_sources: &'a [Vec<i64>],
     /// The sentences each of the meeting's own actions comes from, by position in `actions`.
     pub action_sources: &'a [Vec<i64>],
+    /// What the meeting says of the actions the project's earlier ones left open.
+    pub mentions: &'a [super::NewMention],
 }
 
 /// A version of a summary as the tables hold it: `report_versions`, and `reports` for the current one.
@@ -626,6 +628,7 @@ impl Db {
             fill_user_action_sources(t, s.meeting_id)?;
             set_replaced_decisions(t, s.meeting_id, s.replaced)?;
             super::chapters::replace_outline(t, s.meeting_id, s.chapters, s.suggestions)?;
+            super::mentions::replace_mentions(t, s.meeting_id, s.mentions)?;
             Ok(version)
         })
     }
@@ -1105,6 +1108,7 @@ impl Db {
             tags: self.meeting_tags(id)?,
             people: vec![],
             point_states: vec![],
+            actions_said_done: vec![],
             meeting,
         }))
     }

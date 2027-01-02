@@ -1,6 +1,7 @@
 {
   "Action": [
     {
+      "ask_again": true,
       "check": {
         "checked_at": "2026-03-02T09:00:00+01:00",
         "evidence": "Brouillon présent",
@@ -15,6 +16,20 @@
       "meeting_title": "Point Nova",
       "owner": "Eux-2",
       "owner_display_name": "Sacha",
+      "said_done": {
+        "meeting_id": "m2",
+        "meeting_started_at": "2026-03-02T09:00:00+01:00",
+        "meeting_title": "Suivi Nova",
+        "quote": "La note est publiée.",
+        "source": {
+          "segment_ids": [
+            3,
+            4
+          ],
+          "t0": 642.0,
+          "t1": 655.5
+        }
+      },
       "source": {
         "segment_ids": [
           3,
@@ -75,6 +90,33 @@
       "projectId": 1,
       "status": "open",
       "to": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "ActionSaidDone": [
+    {
+      "meeting_id": "m2",
+      "meeting_started_at": "2026-03-02T09:00:00+01:00",
+      "meeting_title": "Suivi Nova",
+      "quote": "La note est publiée.",
+      "source": {
+        "segment_ids": [
+          3,
+          4
+        ],
+        "t0": 642.0,
+        "t1": 655.5
+      }
+    },
+    {
+      "meeting_id": "m2",
+      "meeting_started_at": "2026-03-02T09:00:00+01:00",
+      "meeting_title": null,
+      "quote": "La note est publiée.",
+      "source": {
+        "segment_ids": [],
+        "t0": null,
+        "t1": null
+      }
     }
   ],
   "AgentCapabilities": [
@@ -2641,6 +2683,7 @@
     {
       "actions": [
         {
+          "ask_again": true,
           "check": {
             "checked_at": "2026-03-02T09:00:00+01:00",
             "evidence": "Brouillon présent",
@@ -2655,6 +2698,63 @@
           "meeting_title": "Point Nova",
           "owner": "Eux-2",
           "owner_display_name": "Sacha",
+          "said_done": {
+            "meeting_id": "m2",
+            "meeting_started_at": "2026-03-02T09:00:00+01:00",
+            "meeting_title": "Suivi Nova",
+            "quote": "La note est publiée.",
+            "source": {
+              "segment_ids": [
+                3,
+                4
+              ],
+              "t0": 642.0,
+              "t1": 655.5
+            }
+          },
+          "source": {
+            "segment_ids": [
+              3,
+              4
+            ],
+            "t0": 642.0,
+            "t1": 655.5
+          },
+          "status": "open",
+          "text": "Publier la note"
+        }
+      ],
+      "actions_said_done": [
+        {
+          "ask_again": true,
+          "check": {
+            "checked_at": "2026-03-02T09:00:00+01:00",
+            "evidence": "Brouillon présent",
+            "stale": true,
+            "status": "in_progress",
+            "url": "https://example.com/note"
+          },
+          "due": "2026-03-06",
+          "id": 1,
+          "meeting_id": "m1",
+          "meeting_started_at": "2026-03-02T09:00:00+01:00",
+          "meeting_title": "Point Nova",
+          "owner": "Eux-2",
+          "owner_display_name": "Sacha",
+          "said_done": {
+            "meeting_id": "m2",
+            "meeting_started_at": "2026-03-02T09:00:00+01:00",
+            "meeting_title": "Suivi Nova",
+            "quote": "La note est publiée.",
+            "source": {
+              "segment_ids": [
+                3,
+                4
+              ],
+              "t0": 642.0,
+              "t1": 655.5
+            }
+          },
           "source": {
             "segment_ids": [
               3,
@@ -4091,6 +4191,7 @@
       "name": "Léa Martin",
       "open_actions": [
         {
+          "ask_again": true,
           "check": {
             "checked_at": "2026-03-02T09:00:00+01:00",
             "evidence": "Brouillon présent",
@@ -4105,6 +4206,20 @@
           "meeting_title": "Point Nova",
           "owner": "Eux-2",
           "owner_display_name": "Sacha",
+          "said_done": {
+            "meeting_id": "m2",
+            "meeting_started_at": "2026-03-02T09:00:00+01:00",
+            "meeting_title": "Suivi Nova",
+            "quote": "La note est publiée.",
+            "source": {
+              "segment_ids": [
+                3,
+                4
+              ],
+              "t0": 642.0,
+              "t1": 655.5
+            }
+          },
           "source": {
             "segment_ids": [
               3,
@@ -4285,6 +4400,7 @@
     {
       "actions": [
         {
+          "ask_again": true,
           "check": {
             "checked_at": "2026-03-02T09:00:00+01:00",
             "evidence": "Brouillon présent",
@@ -4299,6 +4415,20 @@
           "meeting_title": "Point Nova",
           "owner": "Eux-2",
           "owner_display_name": "Sacha",
+          "said_done": {
+            "meeting_id": "m2",
+            "meeting_started_at": "2026-03-02T09:00:00+01:00",
+            "meeting_title": "Suivi Nova",
+            "quote": "La note est publiée.",
+            "source": {
+              "segment_ids": [
+                3,
+                4
+              ],
+              "t0": 642.0,
+              "t1": 655.5
+            }
+          },
           "source": {
             "segment_ids": [
               3,

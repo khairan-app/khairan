@@ -3,12 +3,14 @@
 </script>
 
 <script lang="ts">
+  import { onMount } from 'svelte';
   import AgentGate from '../../lib/components/AgentGate.svelte';
   import AwaitedText from './AwaitedText.svelte';
   import TranslateMenu from './TranslateMenu.svelte';
   import TranslationBar from './TranslationBar.svelte';
   import PlannedPoints from './PlannedPoints.svelte';
   import { Translation } from '../../lib/translation.svelte';
+  import { actionChange, onActionUndone } from '../../lib/actionUndo';
   import { api, openExternal } from '../../lib/api';
   import type { MeetingDetail, Report } from '../../lib/types';
   import { time, shortDate } from '../../lib/format';
@@ -16,7 +18,7 @@
   import { copyRich, plainText, printDocument, reportHtml, saveExport, type ExportFormat } from '../../lib/exporting';
   import { stenoShareItem } from '../../lib/stenoFiles.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
-  import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
+  import { initial, ownerName, speakerColor, speakerName } from '../../lib/components/speakers';
   import { isEmptyBody, notesMarkdown, splitReport } from '../../lib/report';
   import { languageName } from '../../lib/languages';
   import { reportLang } from '../../lib/contentLang.svelte';
@@ -25,6 +27,7 @@
   import { isReadOnly } from '../../lib/readOnly';
   import Backlinks from '../../lib/components/Backlinks.svelte';
   import AgentLogo from '../../lib/components/AgentLogo.svelte';
+  import ActionSuggestion from '../../lib/components/ActionSuggestion.svelte';
   import SourceLinks from '../../lib/components/SourceLinks.svelte';
   import EditButton from '../../lib/components/EditButton.svelte';
   import ItemEditor from '../../lib/components/ItemEditor.svelte';
@@ -38,7 +41,7 @@
   import { t, tk, tn } from '../../lib/i18n.svelte';
   import { capabilities } from '../../lib/capabilities.svelte';
   import { missingSummaryAgent, type MissingSummaryAgent } from '../../lib/summaryAgent';
-  import { navigate } from '../../lib/router.svelte';
+  import { href, navigate } from '../../lib/router.svelte';
 
   // `awaited`: the text of the meeting is still to be written from its recording.
   // `outline`: the parts of the summary shown, for the page's row of links (#1253).
@@ -274,6 +277,16 @@
       delete wanted[id];
     });
   }
+
+  // What this meeting says is done among the actions earlier ones left open (#1664).
+  const saidDone = $derived(readOnly || version || translated ? [] : (detail.actions_said_done ?? []));
+  async function tickEarlier(a: Action) {
+    const offerUndo = actionChange(a, true);
+    await api.setActionStatus(a.id, 'done');
+    offerUndo();
+    await reload();
+  }
+  onMount(() => onActionUndone(() => reload()));
 
   // Mise en page : « En bref » en tête, Décisions et Actions en cartes, le reste en document.
   const parts = $derived(report ? splitReport(text) : null);
@@ -636,6 +649,25 @@
         </section>
       {/if}
 
+      {#if saidDone.length}
+        <section class="rcard act" aria-labelledby="rp-said">
+          <h3 class="rc-h" id="rp-said">
+            <span class="rc-ic"><Icon name="checkcircle" size={14} stroke={1.8} /></span>
+            {t('Actions dites faites pendant la réunion')}
+            <span class="bc">{saidDone.length}</span>
+          </h3>
+          <ul class="actions">
+            {#each saidDone as a (a.id)}
+              <li>
+                <span class="grow">{a.text}</span>
+                <span class="who small">{a.owner ? `${ownerName(a)} · ` : ''}<a href={href(`/meetings/${a.meeting_id}`)}>{a.meeting_title ?? t('Réunion sans titre')}</a></span>
+                {#if a.said_done}<ActionSuggestion action={a} said={a.said_done} here tick={() => tickEarlier(a)} {reload} />{/if}
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
       {#if liveActions}
         <section class="rcard act" aria-labelledby="rp-act">
           <h3 class="rc-h" id="rp-act">
@@ -659,6 +691,7 @@
                 <span class="who small">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(speakerName(a.owner, detail.speakers))}</span>{/if}{a.owner ? speakerName(a.owner, detail.speakers) : '—'}{#if a.due}<span class="due tnum">{shortDate(a.due)}</span>{/if}</span>
                 {#if canCorrect}<EditButton key="action-{a.id}" text={a.text} onclick={() => corrections.open(`action-${a.id}`)} />{/if}
                 </div>
+                {#if a.said_done && !readOnly && statusOf(a) === 'open'}<ActionSuggestion action={a} said={a.said_done} tick={() => toggleAction(a.id, true)} {reload} />{/if}
                 {/if}
               </li>
             {/each}

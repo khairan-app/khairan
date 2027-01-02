@@ -4,9 +4,9 @@
   // its first steps (#1322).
   import type { Snippet } from 'svelte';
   import { href } from '../../lib/router.svelte';
-  import type { Action, ActionCheck, Decision, MeetingSummary, ProjectDetail, Request } from '../../lib/types';
+  import type { Action, Decision, MeetingSummary, ProjectDetail, Request } from '../../lib/types';
   import { isoDate, relDay, shortDate, time, upcomingDay } from '../../lib/format';
-  import { isOverdue, overdueFirst } from '../../lib/group';
+  import { CHECK_LABEL, isOverdue, overdueFirst } from '../../lib/group';
   import { t, tk, tn } from '../../lib/i18n.svelte';
   import { ownerName } from '../../lib/components/speakers';
   import AgentGate from '../../lib/components/AgentGate.svelte';
@@ -64,12 +64,6 @@
   } = $props();
 
   const STATUS_FAILED = tk('Échec de la dernière mise à jour : {error}');
-  const CHECK_LABEL: Record<ActionCheck['status'], string> = {
-    done: tk('Semble faite'),
-    in_progress: tk('En cours'),
-    not_started: tk('Pas commencée'),
-    unknown: tk('Rien trouvé'),
-  };
 
   const openActions = $derived(overdueFirst(actions.filter((a) => a.status === 'open')));
   const late = $derived(openActions.filter((a) => isOverdue(a)).length);
@@ -191,7 +185,7 @@
         {#each openActions.slice(0, 5) as a (a.id)}
           <li class:late={isOverdue(a)}>
             <span class="grow">{#if a.owner}<b>{ownerName(a)}</b>{' — '}{/if}{a.text}</span>
-            {#if a.check}<span class="chk {a.check.status}" title={a.check.evidence}>{t(CHECK_LABEL[a.check.status])}</span>{/if}
+            {#if a.said_done}<span class="chk done" title={a.said_done.quote}>{t('Dite faite')}</span>{:else if a.check}<span class="chk {a.check.status}" title={a.check.evidence}>{t(CHECK_LABEL[a.check.status])}</span>{/if}
             {#if a.due}<span class="due">{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{dueLabel(a.due)}</span>{/if}
           </li>
         {/each}

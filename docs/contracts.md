@@ -569,8 +569,9 @@ Migrations after `001_init.sql` (the schema above):
 | `068_phone_questions.sql` | Questions the user puts from a phone to the AI of a linked computer ([§10](#questions-asked-of-a-computer)). `requests.asked_of TEXT`: the computer that has the question (`sync_devices.id`), `''` when none has it or once it was told that the question is over, `NULL` for a request of this device's own AI. Partial index `requests_asked(created_at) WHERE asked_of IS NOT NULL` |
 | `069_device_ai.sql` | The AIs that read what the user asks of a computer from another device ([§10](#the-ais-of-a-computer)). `sync_devices.ai TEXT` (JSON `{report: [{name?, company?}], question: […]}`): those the computer says it has; `NULL`: a phone, or a computer whose version does not say them |
 | `070_meetings_elsewhere.sql` | The meetings a linked computer listens to that the user asked about from their phone ([§10](#what-a-computer-listens-to)): `meetings_elsewhere(uid TEXT PRIMARY KEY, device TEXT NOT NULL, title TEXT NOT NULL, project TEXT, call_app TEXT, started_at TEXT NOT NULL)`: what the group calls the meeting, the computer (`sync_devices.id`), what the group calls its project (`NULL`: it is in none, or in one the other devices were not told of), and when it started by the clock of this device. `requests.asked_about TEXT REFERENCES meetings_elsewhere(uid) ON DELETE CASCADE`: the one a question is about for as long as it is not here, `meeting_id` being `NULL` until then. Partial index `requests_elsewhere(asked_about, created_at) WHERE asked_about IS NOT NULL` |
+| `071_action_mentions.sql` | What a project's meeting says of the actions its earlier ones left open (#1664, [§9](#9-inputs)), written by the summary job with the summary, in the same transaction. `action_mentions(id INTEGER PRIMARY KEY, action_id NOT NULL REFERENCES actions(id) ON DELETE CASCADE, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, done INTEGER NOT NULL, dismissed_at TEXT, UNIQUE (action_id, meeting_id))`: `done` 1, the meeting says the action is finished, 0, it speaks of it as not finished yet; `dismissed_at`, when the user left the action open (a summary written again replaces the other rows and leaves this one). `action_mention_segments(mention_id REFERENCES action_mentions ON DELETE CASCADE, segment_id REFERENCES segments ON DELETE CASCADE, PRIMARY KEY (mention_id, segment_id))`: the sentences that say it. View `live_action_mentions`. `actions.kept_at TEXT` and `removed_actions.kept_at TEXT`: when the user last said that the action still stands (`NULL`: never). All of it stays on this computer ([§10](#what-never-leaves)). |
 
-The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
+The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `action_mentions` (`071`) is a child of `actions` and of `meetings`, and `action_mention_segments` of it and of `segments`, all with `ON DELETE CASCADE`; `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
 ---
 
@@ -2111,7 +2112,15 @@ type ItemSource = { segment_ids: number[]; t0: number | null; t1: number | null 
 type Action = { id: number; meeting_id: string; owner: string | null; text: string; due: string | null;
   status: "open" | "done"; meeting_title?: string | null; meeting_started_at?: string;
   owner_display_name?: string /* listed actions: name given to the owner's speaker label in its meeting */;
-  check?: ActionCheck; source?: ItemSource };
+  check?: ActionCheck; source?: ItemSource;
+  said_done?: ActionSaidDone /* an open action that a later meeting says is done, not answered yet (#1664) */;
+  ask_again?: boolean /* `list_actions` only: open, no due date, and not a word of it for 30 days */ };
+// The latest meeting of the project that speaks of an open action, when it says that it is done: a
+// suggestion, never applied by itself. `quote`: its sentences as they are in the transcript now (never an
+// aside or an echo). Given to the app's interface only: never by `khairan mcp`, an export, a `.khairan`
+// file nor a prompt.
+type ActionSaidDone = { meeting_id: string; meeting_title: string | null; meeting_started_at: string;
+  quote: string; source: ItemSource };
 // Agent check of an action (`check_project_actions`): a suggestion, never applied by itself.
 type ActionCheck = { status: "done" | "in_progress" | "not_started" | "unknown"; evidence: string;
   url: string | null; checked_at: string;
@@ -2148,7 +2157,8 @@ type MeetingDetail = { meeting: Meeting; speakers: Speaker[]; notes: Note[]; req
   origin?: MeetingOrigin | null /* imported from another tool's file (`import_transcript`); absent otherwise */;
   tags?: string[] /* as in MeetingSummary */;
   people?: PersonRef[] /* the people of the meeting (#1035), links to their page, in reading order (named as on their page); absent when none. Given to the app only, never by `khairan mcp` */;
-  point_states?: NotePoint[] /* what is kept about its points to raise (#1098); absent when nothing is. Given to the app only, as `people` */ };
+  point_states?: NotePoint[] /* what is kept about its points to raise (#1098); absent when nothing is. Given to the app only, as `people` */;
+  actions_said_done?: Action[] /* the open actions of the project's earlier meetings that this one says are done (#1664), each with its `said_done`; absent when none. Given to the app only, as `people` */ };
 type NotePoint = { note_id: number; state: "covered" | "not_covered" | "unverified" | null; by: "summary" | "user" | null;
   at_s: number | null; segment_id: number | null /* the sentence said at `at_s` now */; carried: CarriedTo | null };
 type CarriedTo = { meeting_id: string; title: string | null; started_at: string | null /* null once deleted or in the trash */ };
@@ -2598,7 +2608,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `capture_window` | `action: "open" \| "ready" \| "close"` | `null` (app only: the quick capture window, see above; `ready` and `close` act only when the `capture` window calls them; nothing outside the app) |
 | `open_main` | `route?: string` | `null` (app: shows the main window with the Dock icon and opens `route` in it; called by the menu bar panel; outside the app the UI navigates by itself) |
 | `search` | `query, projectId?: number, tag?: string` | `SearchHit[]`: the 5 latest of the meetings found by their title (`title`: at most 100, the latest first; each word searched for is how a word of the title starts, accents and capitals aside; the user's own search only: never in what the agent or the MCP server reads), then at most 100 sentences (`segment`), then at most 100 notes (`note`, none typed during an aside; `ts`: when it was started), then at most 100 summary hits (`report`), then at most 100 extracts found by their title or comment (`extract`, the user's own search only: never in what the agent or the MCP server reads), then the other meetings found by their title (those of a weekly meeting all have the same one, and would hide what was said), then at most 100 notes outside meetings found by their title or body (`memo`, `meeting_id: ""` and `memo_id`, `title` null when the note has none, `started_at`: when it was last changed; confidential notes included, and like extracts the user's own search only: never in what the agent or the MCP server reads), then at most 100 files attached to them found by their name or text (`memo_file`, under their note: `memo_id` and its `title` and `started_at`, with `file_id` and `file_name`; from their own index, never mixed into the notes' one, so `list_memo_summaries { query }` never finds a note by its attachments; the user's own search only), each kind but the titles by relevance, not by date. With `projectId`: that project's meetings and notes only; with `tag`: the meetings and notes with that tag only (as the `tag` of `list_meetings`). The search screen says when a kind reached 100 and shows the date range of the earliest and latest meeting found |
-| `list_actions` | `filter: { status?, owner?, from?, to?, projectId?: number }` | `Action[]` |
+| `list_actions` | `filter: { status?, owner?, from?, to?, projectId?: number }` | `Action[]`, with `said_done` and `ask_again` (#1664). A word of an action, for `ask_again`: its own meeting, another one whose summary, written on this computer, speaks of it, `keep_action`, `leave_action_open` or a due date changed by hand. An action with a `said_done` is not asked about |
 | `set_action_status` | `id: number, status` | `null` |
 | `list_note_boxes` | `filter?: { status?: "open" \| "done", projectId?: number, after?: MemoCursor, limit?: number }` | `NoteBoxesPage` (#1324): the checkboxes written in notes outside meetings, gathered by note, the most recently changed note first, the boxes in text order. A box is a task item as the note editor shows one (any list marker, nested, in a quote; never in a code block), read from the body when asked. Left out: an item without words; one that starts with a reference to an action that exists (#1097: listed by `list_actions`); confidential notes (their flag or their project's) and notes in the trash. `status` keeps the unticked or ticked boxes; `projectId` the notes of that project. `limit` notes (20 by default, 200 at most); `after`: the `next` of the previous page. Per note, the first 20 boxes and in `more` how many others it has. `confidential_left_out` (first page only): a confidential note holds such a box |
 | `tick_note_box` | `id: number, revision: number, line: number, text: string, done: boolean, writeId?: number` | `MemoSummary` (#1324): sets the mark (`[ ]` or `[x]`) of the box of line `line` (from 1) of the note, as an `update_memo` of its body made on `revision` (same history, events and `writeId`). When the note is no longer at `revision`, or that line is not a box whose words read `text`, nothing is written and the call fails with `memo_conflict`. An unknown or trashed note is refused |
@@ -2669,6 +2679,8 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `import_project_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ProjectImportOutcome`: a project file imported in one transaction, into `projectId` (an existing project, which keeps its settings), or without it into a new project made of the file's template, narrowed as `import_project` does (`project_created`); each meeting `created`, `existing` (already there, the user's own or imported before: neither duplicated nor moved) or `updated` (with `update`, a newer export of a meeting imported before). `confidential`: the new project and the new meetings. Refused, writing nothing, for an unknown or archived project, for a meeting file (« ce fichier Sténo contient une réunion, pas un projet »), and for a protected file without its password or with a wrong one (as `inspect_meeting_file`) |
 | `check_project_actions` | `id: number` | `null`: queues a `check_actions` job (see `jobs.type`); refused with the reason when it cannot run |
 | `dismiss_action_check` | `id: number` (action) | `null`: clears the agent's check of the action; the action is unchanged |
+| `leave_action_open` | `id: number` (action) | `null`: the user leaves open an action said to be done (#1664): what the meetings said of it so far suggests nothing any more, even when their summaries are written again, an agent's check that says `done` goes too, and it counts as kept. The action is unchanged |
+| `keep_action` | `id: number` (action) | `null`: the action still stands: no `ask_again` for 30 days. The action is unchanged |
 | `refresh_project_status` | `id: number` | `null`: queues a `project_status` job; refused with the reason when it cannot run or one is pending |
 | `apply_context_proposal` | `id: number, proposal?: string` | `ProjectDetail`: the base context replaced by the agent's proposal, which is then cleared; refused when it is no longer `proposal` (the one the user read) |
 | `dismiss_context_proposal` | `id: number` | `null`: clears the proposal; the base context is unchanged |
@@ -4451,6 +4463,7 @@ In the Markdown that is saved, a time of the transcript written as a link that c
 | `drafts` | 20 | `kind` 60 characters and `target` 200, single lines; `body` 20,000 characters, multi-line |
 | `topics` | 30 (12 in the local AI's schema) | `at` 20 characters, `title` 120, single lines; a topic without a title is dropped |
 | `moments` | 20 | `from` and `to` 20 characters, `title` 200, single lines; an empty `to` is none; a moment without a title is dropped; `item` optional: `d<n>` / `a<n>` |
+| `followups` | 60 | `{ "id", "status", "at", "quote" }`: `id` the action's number in the request (`12` or `"#12"`), `status` `done` or `in_progress`, `at` 20 characters, `quote` 1,000, single lines |
 | `agenda` | one per point listed (40 at most) | `{ "n", "covered", "at"? }`: `n` the point's number in the request, `covered` a boolean, `at` 20 characters |
 
 Single-line texts cut to their limit end with `…`; a draft's body is cut as a multi-line text. A
@@ -4463,6 +4476,16 @@ notes » does not repeat them), and the local AI's schema gets the list (one ite
 part prompts the points. A request of a meeting without points is the same byte for byte. An unknown
 number is ignored, a repeated one read once (the first). The time is anchored as a topic's. A point
 with no answer is « Non vérifié », never « Pas abordé »; a state set by hand stays.
+
+`followups` (#1664) is only asked when the request lists open actions of the project's earlier
+meetings (never for a confidential meeting, nor for one outside a project): the local AI's schema then gets
+the list, and its part prompts the actions. An entry is kept when its `id` is one of those actions,
+still open and with the same text, its `status` is known, and its `quote` is found in a line sent at
+its time (anchored as a topic's): whole words, whatever the case, the accents and the punctuation. It
+then points to the sentences of the line that hold the quote. Anything else is ignored: no sentence,
+no suggestion. An action said both done and in progress, or that an action of the block restates
+(`continues`), is only spoken of. `done` closes nothing: it becomes `Action.said_done`, which the user
+confirms (`set_action_status`) or not (`leave_action_open`).
 
 `topics` and `moments` (#1030) point into the transcript the agent was sent, by the time of one of
 its lines as the transcript writes it (`mm:ss`, or `h:mm:ss` from an hour on; `inbound::anchor`):
@@ -4690,6 +4713,9 @@ send) in `crates/khairan-core/src/`. Nothing here runs until the user turns the 
   mode, the drafts, the questions (likewise), the suggestions, the earlier versions of the summary, its translations
   (#1028, of an earlier version once another summary comes), the transcript's translations, what became of its points to raise (#1098: covered or
   not, carried over to which meeting), what a file merged into it says of itself.
+- What a meeting says of the actions earlier ones left open, and the answer « leave open » or « keep » (#1664):
+  the suggestion is on the computer that wrote the summary. The action ticked, dated or dropped there is told as
+  any other change of it, so a device of an earlier version sees nothing new.
 - Note templates (#1172): each stays on the computer it was made on.
 - The language a phone was asked to write the text of a meeting in (#1444).
 

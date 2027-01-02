@@ -25,6 +25,11 @@ demandes fournies. Format exact :
   (chaque action : ✅ fait / ⏳ en cours / — pas abordé ; puis les questions répondues ou encore
   ouvertes). Une action qui reprend une action encore ouverte porte `"continues": <numéro>`
   dans le bloc ```json``` au lieu d'être donnée comme nouvelle.
+  Le bloc porte aussi `"followups": [{"id": <numéro>, "status": "done", "at": "12:34", "quote": "…"}]` :
+  une entrée par action encore ouverte dont la réunion parle, avec l'horodatage exact de la ligne
+  qui le dit et sa phrase recopiée mot pour mot. `done` seulement si quelqu'un dit que cette action
+  précise est terminée, sinon `in_progress`. Une phrase qui parle des actions en général (« marque
+  tout comme fait ») n'en termine aucune ; sans phrase, ou dans le doute, ne mets rien.
 - Si la demande liste les **décisions encore valables** du projet : une décision de la réunion
   qui en remplace ou en contredit une (même sujet, choix différent) s'écrit suivie de
   « (remplace : <ancienne décision>) » et le bloc ```json``` porte

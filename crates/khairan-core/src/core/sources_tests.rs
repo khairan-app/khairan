@@ -135,6 +135,7 @@ fn save(db: &Db, decisions: &[&str], decision_sources: &[Vec<i64>], actions: &[N
         suggestions: &[],
         decision_sources,
         action_sources,
+        mentions: &[],
     })
     .unwrap();
 }

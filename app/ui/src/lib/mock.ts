@@ -1196,6 +1196,12 @@ export function createMockBackend(world?: MockWorld): Backend {
     );
   }
 
+  /** Actions kept, left open or dated: not asked about again. */
+  const keptActions = new Set<number>();
+  /** As the core: open, no due date, and its meeting was over a month ago. */
+  const askAgain = (x: Action) =>
+    x.status === 'open' && !x.due && !x.said_done && !keptActions.has(x.id) && Date.parse(x.meeting_started_at ?? '') < Date.now() - 30 * 86_400_000;
+
   function actionWithMeeting(a: Action): Action {
     const s = meetings.find((m) => m.meeting.id === a.meeting_id);
     const named = s?.speakers.find((p) => p.label === a.owner)?.display_name;
@@ -3887,6 +3893,10 @@ export function createMockBackend(world?: MockWorld): Backend {
           return people.length ? { people } : {};
         })(),
         ...(notePoints(s).length ? { point_states: notePoints(s) } : {}),
+        ...(() => {
+          const said = s.meeting.confidential ? [] : meetings.flatMap((o) => o.actions.map(actionWithMeeting)).filter((x) => x.status === 'open' && x.said_done?.meeting_id === s.meeting.id);
+          return said.length ? { actions_said_done: said } : {};
+        })(),
       };
       return clone(detail);
     },
@@ -4873,6 +4883,7 @@ export function createMockBackend(world?: MockWorld): Backend {
         .filter((x) => (!f.status || x.status === f.status) && (!f.owner || x.owner === f.owner))
         .filter((x) => !f.projectId || projectOfMeeting(x.meeting_id) === f.projectId)
         .filter((x) => (!f.from || (x.meeting_started_at ?? '').slice(0, 10) >= f.from) && (!f.to || (x.meeting_started_at ?? '').slice(0, 10) <= f.to))
+        .map((x) => (askAgain(x) ? { ...x, ask_again: true } : x))
         .sort((x, y) => (y.meeting_started_at ?? '').localeCompare(x.meeting_started_at ?? ''));
     },
     set_action_status: (a) => {
@@ -4892,7 +4903,11 @@ export function createMockBackend(world?: MockWorld): Backend {
         x.owner = owner || null;
         x.owner_display_name = undefined;
       }
-      if (due != null) x.due = due || null;
+      if (due != null) {
+        x.due = due || null;
+        keptActions.add(x.id);
+      }
+      if (a.text != null) delete x.said_done;
       corrected(s);
       return null;
     },
@@ -5235,6 +5250,22 @@ export function createMockBackend(world?: MockWorld): Backend {
       const x = meetings.flatMap((m) => m.actions).find((y) => y.id === a.id);
       if (!x) throw 'Action introuvable.';
       delete x.check;
+      emit('steno://meetings', null);
+      return null;
+    },
+    leave_action_open: (a) => {
+      const x = meetings.flatMap((m) => m.actions).find((y) => y.id === a.id);
+      if (!x) throw 'Action introuvable.';
+      delete x.said_done;
+      keptActions.add(x.id);
+      if (x.check?.status === 'done') delete x.check;
+      emit('steno://meetings', null);
+      return null;
+    },
+    keep_action: (a) => {
+      const x = meetings.flatMap((m) => m.actions).find((y) => y.id === a.id);
+      if (!x) throw 'Action introuvable.';
+      keptActions.add(x.id);
       emit('steno://meetings', null);
       return null;
     },

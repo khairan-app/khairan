@@ -919,7 +919,7 @@ pub(crate) fn search(st: State<'_, AppState>, query: String, project_id: Option<
 
 #[tauri::command(async)]
 pub(crate) fn list_actions(st: State<'_, AppState>, filter: Option<ActionFilter>) -> R<Vec<Action>> {
-    st.core.db().list_actions(&filter.unwrap_or_default()).map_err(er)
+    st.core.list_actions(&filter.unwrap_or_default()).map_err(er)
 }
 
 #[tauri::command(async)]
