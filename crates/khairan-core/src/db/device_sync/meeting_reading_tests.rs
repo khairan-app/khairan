@@ -689,6 +689,23 @@ fn the_language_the_text_is_written_in_stays_on_this_device() {
     assert_eq!(told_of(&db), before);
 }
 
+/// What a meeting says of an action, and « leave it open » or « keep it », stay on this computer (#1664): only the
+/// action ticked is told, as before, so a device of an earlier version is told nothing it does not know.
+#[test]
+fn what_a_meeting_says_of_an_action_stays_on_this_device() {
+    let db = synced(1);
+    let id = full(&db);
+    let action = db.actions(&id).unwrap()[0].id;
+    let later = meeting(&db, "Suite", &["C'est fait."]);
+    capture(&db);
+    run(&db, "INSERT INTO action_mentions (action_id, meeting_id, done) SELECT id, ?1, 1 FROM actions LIMIT 1", &[&later]);
+    run(&db, "INSERT INTO action_mention_segments (mention_id, segment_id) SELECT 1, id FROM segments WHERE meeting_id=?1", &[&later]);
+    assert!(db.keep_action(action).unwrap() && db.leave_action_open(action).unwrap());
+    assert_eq!(dirty(&db), Vec::<String>::new());
+    db.set_action_status(action, "done").unwrap();
+    assert_eq!(dirty(&db), [format!("meeting {id}")]);
+}
+
 #[test]
 fn a_deleted_meeting_is_told_and_its_id_may_be_given_again() {
     let db = synced(1);
